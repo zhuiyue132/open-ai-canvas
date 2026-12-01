@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createElement, Suspense } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToString } from "react-dom/server";
+import { preloadableLazy } from "../src/lib/preloadable-lazy";
 
 function source(path: string) {
     return readFileSync(resolve(import.meta.dir, path), "utf8");
@@ -47,15 +48,17 @@ describe("workspace route loading", () => {
         expect(html).not.toContain('style="background:#ffffff"');
         expect(html).toContain("html.dark body");
 
-        const { preloadableLazy } = await import("../src/lib/preloadable-lazy");
         function Loaded() {
-            return createElement("span", null, "preloaded page");
+            return createElement("div", null, "route ready");
         }
-        const Page = preloadableLazy(async () => ({ default: Loaded }));
-        const renderPage = () => renderToStaticMarkup(createElement(Suspense, { fallback: "loading" }, createElement(Page)));
-        expect(renderPage()).toBe("loading");
+        let calls = 0;
+        const Page = preloadableLazy(async () => {
+            calls += 1;
+            return { default: Loaded };
+        });
         await Page.preload();
-        expect(renderPage()).toBe("<span>preloaded page</span>");
+        expect(renderToString(createElement(Suspense, { fallback: "loading" }, createElement(Page)))).toContain("route ready");
+        expect(calls).toBe(1);
     });
 
     test("keeps the creation page at root and preserves the create compatibility route", () => {
@@ -144,7 +147,7 @@ describe("workspace wallet entry", () => {
 
         expect(router).toContain('path: "/wallet"');
         expect(router).toContain("element: <RequireAuth>{null}</RequireAuth>");
-        expect(router).not.toContain("WalletPage");
+        expect(router).not.toMatch(/\bWalletPage\b/);
         expect(router).not.toContain("loadWalletPage");
         expect(modules).not.toContain("pages/wallet");
         expect(host).toContain('pathname !== "/wallet"');

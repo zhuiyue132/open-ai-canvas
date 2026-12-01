@@ -39,12 +39,18 @@ describe("cloud canvas agent workflow builder", () => {
         expect(canvasOperationPostconditionMessage(result)).toContain("实际新增 2 条");
     });
 
-    it("turns numbered assistant choices into clickable prompts", () => {
+    it("only turns explicitly requested numbered choices into clickable prompts", () => {
         expect(extractCloudAgentQuickActions("请选择下一步：\n1. 继续细化角色\n2、增加故事元素\n3) 调整布局")).toEqual([
             { label: "继续细化角色", prompt: "继续细化角色" },
             { label: "增加故事元素", prompt: "增加故事元素" },
             { label: "调整布局", prompt: "调整布局" },
         ]);
+        expect(extractCloudAgentQuickActions("接下来你想怎么处理？\n\n1  我按这个思路继续拆镜头\n2  先改剧情方向\n3  先检查存储配置")).toEqual([
+            { label: "我按这个思路继续拆镜头", prompt: "我按这个思路继续拆镜头" },
+            { label: "先改剧情方向", prompt: "先改剧情方向" },
+            { label: "先检查存储配置", prompt: "先检查存储配置" },
+        ]);
+        expect(extractCloudAgentQuickActions("1. 把这段视频作为参考\n2. 用角色四视图起步\n3. 先诊断参考资产")).toEqual([]);
         expect(extractCloudAgentQuickActions("```json\n1. not an action\n```")).toEqual([]);
     });
 

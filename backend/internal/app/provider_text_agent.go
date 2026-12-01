@@ -154,6 +154,7 @@ func applyAgentOutputLimit(body map[string]interface{}, limit int, protocol stri
 }
 
 func runDeclarativeAgentTask(ctx context.Context, input canvasGenerationInput, adapter protocol.AgentAdapter) (map[string]interface{}, error) {
+	ctx = withProviderProtocol(ctx, adapter.Metadata())
 	// 线格式取自插件声明的 agent 路径：Chat Completions / Responses / Messages 以外的
 	// 接口（如 Gemini generateContent）由插件自己映射，宿主不往里补思考参数。
 	wire := declaredAgentWire(ctx, input.Config.InterfaceType)
@@ -239,7 +240,7 @@ func runDeclarativeAgentTask(ctx context.Context, input canvasGenerationInput, a
 	}
 	result["toolCalls"] = calls
 	if strings.TrimSpace(parsed.Text) == "" && len(calls) == 0 {
-		return nil, errors.New("声明式 Agent 接口没有返回内容")
+		return nil, agentModelFailure(agentModelFailureEmpty, errors.New("声明式 Agent 接口没有返回内容"))
 	}
 	return result, nil
 }
@@ -478,7 +479,7 @@ func parseAgentToolPayload(payload map[string]interface{}, protocol string) (map
 		}
 		markAgentReasoningWire(result, protocol)
 		if result["text"] == "" && len(calls) == 0 {
-			return nil, errors.New("Claude Agent 接口没有返回内容")
+			return nil, agentModelFailure(agentModelFailureEmpty, errors.New("Claude Agent 接口没有返回内容"))
 		}
 		return result, nil
 	}

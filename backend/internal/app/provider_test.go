@@ -165,7 +165,7 @@ func TestRunVideoTaskUsesDeclarativeAgnesJSONProtocol(t *testing.T) {
 	if !ok {
 		t.Fatal("declarative Agnes adapter is missing")
 	}
-	if metadata := adapter.Metadata(); metadata.Version != "2.0.0" || metadata.Execution != "declarative" || !metadata.RequiresPublicMediaURLs {
+	if metadata := adapter.Metadata(); metadata.Version != "2.0.1" || metadata.Execution != "declarative" || !metadata.RequiresPublicMediaURLs {
 		t.Fatalf("Agnes runtime metadata = %#v", metadata)
 	}
 
@@ -328,7 +328,14 @@ func TestWriteMediaPartSanitizesFilenameAndSetsMimeType(t *testing.T) {
 	}
 }
 
-func TestParseTextEventStreamSupportsResponsesAndChat(t *testing.T) {
+func TestTextProviderStreamSupportsResponsesChatAndClaude(t *testing.T) {
+	parse := func(data []byte, protocol string) (string, error) {
+		parser := newStreamingAgentParser(protocol, nil)
+		parser.consume("text/event-stream", data)
+		parser.flush()
+		result, err := parser.result()
+		return stringField(result, "text"), err
+	}
 	responses := []byte(`event: response.output_text.delta
 data: {"delta":"{\"title\":\"分镜\""}
 
@@ -338,7 +345,7 @@ data: {"delta":"}"}
 data: [DONE]
 
 `)
-	if got, err := parseTextEventStream(responses, "responses"); err != nil || got != `{"title":"分镜"}` {
+	if got, err := parse(responses, "responses"); err != nil || got != `{"title":"分镜"}` {
 		t.Fatalf("Responses stream = %q, err = %v", got, err)
 	}
 
@@ -349,18 +356,21 @@ data: {"choices":[{"delta":{"content":"：远景"}}]}
 data: [DONE]
 
 `)
-	if got, err := parseTextEventStream(chat, "chat-completion"); err != nil || got != "第一镜：远景" {
+	if got, err := parse(chat, "chat-completion"); err != nil || got != "第一镜：远景" {
 		t.Fatalf("Chat stream = %q, err = %v", got, err)
 	}
 
 	claude := []byte(`event: content_block_delta
-data: {"delta":{"type":"text_delta","text":"第一镜"}}
+data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"第一镜"}}
 
 event: content_block_delta
-data: {"delta":{"type":"text_delta","text":"：远景"}}
+data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"：远景"}}
+
+event: message_stop
+data: {"type":"message_stop"}
 
 `)
-	if got, err := parseTextEventStream(claude, "claude-api"); err != nil || got != "第一镜：远景" {
+	if got, err := parse(claude, "claude-api"); err != nil || got != "第一镜：远景" {
 		t.Fatalf("Claude stream = %q, err = %v", got, err)
 	}
 }
@@ -542,7 +552,7 @@ func TestCanonicalAgentBodiesPreserveAssistantToolCalls(t *testing.T) {
 		t.Fatalf("responses input = %#v", responseInput)
 	}
 	functionCall, _ := responseInput[2].(map[string]interface{})
-	if functionCall["type"] != "function_call" || functionCall["name"] != "canvas_get_state" || functionCall["id"] != "fc-5" || functionCall["item_reference"] != "fc-5" {
+	if functionCall["type"] != "function_call" || functionCall["name"] != "canvas_get_state" || functionCall["id"] != "fc-5" || functionCall["item_reference"] != nil {
 		t.Fatalf("responses function call = %#v", functionCall)
 	}
 }
@@ -1319,8 +1329,12 @@ func TestRunGeminiImageTaskUsesInlineDataAndImageConfig(t *testing.T) {
 			t.Errorf("responseModalities = %#v", modalities)
 		}
 		imageConfig, _ := generationConfig["imageConfig"].(map[string]interface{})
-		if imageConfig["aspectRatio"] != "16:9" || imageConfig["imageSize"] != "4K" {
+		if imageConfig["aspectRatio"] != "16:9" || imageConfig["imageSize"] != "1K" {
 			t.Errorf("imageConfig = %#v", imageConfig)
+		}
+		thinkingConfig, _ := generationConfig["thinkingConfig"].(map[string]interface{})
+		if thinkingConfig["thinkingLevel"] != "LOW" {
+			t.Errorf("thinkingConfig = %#v", thinkingConfig)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"aGVsbG8="}}]}}]}`))
@@ -1329,7 +1343,7 @@ func TestRunGeminiImageTaskUsesInlineDataAndImageConfig(t *testing.T) {
 
 	result, err := runImageTask(context.Background(), canvasGenerationInput{
 		Prompt:          "edit this image",
-		Config:          providerConfig{BaseURL: server.URL, APIKey: "test-key", APIFormat: "gemini", Model: "gemini-test", InterfaceType: "gemini-image", Size: "16:9", Quality: "high"},
+		Config:          providerConfig{BaseURL: server.URL, APIKey: "test-key", APIFormat: "gemini", Model: "gemini-test", InterfaceType: "gemini-image", Size: "16:9", Quality: "high", ImageResolution: "1K", ImageParameters: map[string]any{"thinkingLevel": "low"}},
 		ReferenceImages: []providerMedia{{DataURL: testGeminiReferenceImageDataURL}},
 	})
 	if err != nil {
@@ -1933,10 +1947,10 @@ func TestRunVideoTaskRetriesTransientPollFailureWithoutRecreating(t *testing.T) 
 	}))
 	defer server.Close()
 
-	result, err := runVideoTaskWithPolicy(context.Background(), canvasGenerationInput{
+	result, err := runVideoTaskForTest(context.Background(), canvasGenerationInput{
 		Prompt: "make it move",
 		Config: providerConfig{BaseURL: server.URL + "/v1", APIKey: "test-key", Model: "custom-video-v1"},
-	}, fastVideoPollPolicy())
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1972,10 +1986,10 @@ func TestRunVideoTaskRetriesDownloadWithoutRepolling(t *testing.T) {
 	}))
 	defer server.Close()
 
-	result, err := runVideoTaskWithPolicy(context.Background(), canvasGenerationInput{
+	result, err := runVideoTaskForTest(context.Background(), canvasGenerationInput{
 		Prompt: "make it move",
 		Config: providerConfig{BaseURL: server.URL + "/v1", APIKey: "test-key", Model: "custom-video-v1"},
-	}, fastVideoPollPolicy())
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

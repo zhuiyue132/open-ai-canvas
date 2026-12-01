@@ -294,7 +294,7 @@ func TestCloudAgentUnavailableTransientReferenceIsNotRetryable(t *testing.T) {
 	s, _, args := agentMediaFixture(t)
 	args.ReferenceNodeIDs = nil
 	args.ReferenceTransientIDs = []string{"missing-transient"}
-	_, _, _, err := cloudAgentMediaDocument(s.repo, "user", "agent-canvas", args, map[string]cloudAgentTransientReference{})
+	_, _, _, err := cloudAgentMediaDocument(s.repo, "user", "agent-canvas", &args, map[string]cloudAgentTransientReference{})
 	if err == nil {
 		t.Fatal("missing transient reference was accepted")
 	}
@@ -548,6 +548,8 @@ func TestCloudAgentMediaFillsMissingSnapshotHash(t *testing.T) {
 
 func TestCloudAgentMediaFailedTaskUpdatesNode(t *testing.T) {
 	s, db, a := agentMediaFixture(t)
+	// This test advances the legacy scheduler itself; the approval waiter would race its checkpoint.
+	s.closeApprovedCloudAgentMediaWaiters()
 	run, _ := agentMediaRun(t, s, a, "request_approval")
 	if err := s.advanceCloudAgentByID("user", run.ID); err != nil {
 		t.Fatal(err)
@@ -801,7 +803,7 @@ func TestCloudAgentMediaDraftReuseLifecycle(t *testing.T) {
 				t.Fatal(err)
 			}
 			a.DraftRunID, a.SnapshotHash = "next-run", cloudAgentCanvasHash(doc)
-			_, _, _, err := cloudAgentMediaDocument(s.repo, "user", "agent-canvas", a)
+			_, _, _, err := cloudAgentMediaDocument(s.repo, "user", "agent-canvas", &a)
 			if (err == nil) != tc.allowed {
 				t.Fatalf("allowed=%v error=%v", tc.allowed, err)
 			}

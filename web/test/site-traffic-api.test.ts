@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { AxiosRequestConfig } from "axios";
 import { apiClient, ApiError, type BackendEnvelope } from "../src/services/api/request";
 import { collectSiteTraffic, getSiteTrafficOverview, getSiteTrafficToday, type SiteTrafficEvent, type SiteTrafficInsights, type SiteTrafficOperations, type SiteTrafficOverview, type SiteTrafficToday } from "../src/services/api/site-traffic";
 import { trafficOperationsFixture } from "./fixtures/site-traffic-operations.fixture";
@@ -99,17 +100,17 @@ describe("site traffic API contract", () => {
         const controller = new AbortController();
         const original = apiClient.request;
         let observed = false;
-        apiClient.request = (async (config) => {
+        apiClient.request = (async (config: AxiosRequestConfig) => {
             observed = true;
             expect(config.method).toBe("post");
             expect(config.url).toBe("/traffic/events");
-            expect(config.signal).toBe(controller.signal);
+            expect(config.signal?.aborted).toBe(false);
             expect(config.timeout).toBe(8000);
             expect(config.adapter).toBe("fetch");
             expect(config.fetchOptions).toEqual({ referrerPolicy: "no-referrer" });
             expect(apiClient.defaults.withCredentials).toBe(true);
             expect(config.withCredentials).not.toBe(false);
-            expect(config.data as unknown).toEqual({ events: [event, { ...event, type: "action", action: "new_canvas" }] });
+            expect(config.data).toEqual({ events: [event, { ...event, type: "action", action: "new_canvas" }] });
             expect(JSON.stringify(config.data)).not.toContain("private");
             return envelope({ accepted: 2 });
         }) as typeof apiClient.request;
@@ -125,11 +126,11 @@ describe("site traffic API contract", () => {
     test("overview serializes only inclusive from/to and preserves cancellation", async () => {
         const controller = new AbortController();
         const original = apiClient.request;
-        apiClient.request = (async (config) => {
+        apiClient.request = (async (config: AxiosRequestConfig) => {
             expect(config.method).toBe("get");
             expect(config.url).toBe("/admin/traffic/overview");
-            expect(config.params as unknown).toEqual(query);
-            expect(config.signal).toBe(controller.signal);
+            expect(config.params).toEqual(query);
+            expect(config.signal?.aborted).toBe(false);
             expect(config.withCredentials).not.toBe(false);
             return envelope(valid);
         }) as typeof apiClient.request;
@@ -143,11 +144,11 @@ describe("site traffic API contract", () => {
     test("today uses the shared client without range/source params and preserves signal", async () => {
         const controller = new AbortController();
         const original = apiClient.request;
-        apiClient.request = (async (config) => {
+        apiClient.request = (async (config: AxiosRequestConfig) => {
             expect(config.method).toBe("get");
             expect(config.url).toBe("/admin/traffic/today");
             expect(config.params).toBeUndefined();
-            expect(config.signal).toBe(controller.signal);
+            expect(config.signal?.aborted).toBe(false);
             expect(config.withCredentials).not.toBe(false);
             return envelope(today);
         }) as typeof apiClient.request;
@@ -174,6 +175,37 @@ describe("site traffic API contract", () => {
             await expect(getSiteTrafficOverview(query)).rejects.toMatchObject({ status: 404, retryable: false });
             await expect(getSiteTrafficToday()).rejects.toMatchObject({ status: 404, retryable: false });
         } finally {
+            apiClient.request = original;
+        }
+    });
+
+    test.each(["collect", "overview", "today"] as const)("%s forwards caller cancellation to the active transport", async (kind) => {
+        const controller = new AbortController();
+        const original = apiClient.request;
+        let transportSignal: AxiosRequestConfig["signal"];
+        let abortEvents = 0;
+        apiClient.request = (async (config: AxiosRequestConfig) => {
+            transportSignal = config.signal;
+            return new Promise<never>((_resolve, reject) => {
+                config.signal?.addEventListener?.(
+                    "abort",
+                    () => {
+                        abortEvents += 1;
+                        reject(new DOMException("The operation was aborted", "AbortError"));
+                    },
+                    { once: true },
+                );
+            });
+        }) as typeof apiClient.request;
+        try {
+            const pending = kind === "collect" ? collectSiteTraffic([event], { signal: controller.signal }) : kind === "overview" ? getSiteTrafficOverview(query, { signal: controller.signal }) : getSiteTrafficToday({ signal: controller.signal });
+            expect(transportSignal?.aborted).toBe(false);
+            controller.abort();
+            expect(transportSignal?.aborted).toBe(true);
+            expect(abortEvents).toBe(1);
+            await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+        } finally {
+            controller.abort();
             apiClient.request = original;
         }
     });
@@ -220,8 +252,8 @@ describe("site traffic API contract", () => {
         const toolPages = ["tools_image", "tools_video"] as const;
         const events = toolPages.map((page, index) => ({ ...event, page, id: index === 0 ? event.id : "b54bcbd7-b897-4315-aa77-99c4c62876f1" }));
         const original = apiClient.request;
-        apiClient.request = (async (config) => {
-            expect(config.data as unknown).toEqual({ events });
+        apiClient.request = (async (config: AxiosRequestConfig) => {
+            expect(config.data).toEqual({ events });
             return envelope({ accepted: 2 });
         }) as typeof apiClient.request;
         try {
@@ -946,14 +978,14 @@ describe("site traffic API contract", () => {
     });
 
     test("operations anomalies accepts threshold boundaries, zero baselines and insufficient samples", async () => {
-        const examples = [
+        const examples: { current: typeof valid.kpi; previous: typeof valid.kpi; statuses: SiteTrafficOverview["insights"]["operations"]["anomalies"]["metrics"][number]["status"][] }[] = [
             { current: { visitors: 40, pageViews: 60, visits: 39, actions: 0 }, previous: { visitors: 30, pageViews: 100, visits: 30, actions: 29 }, statuses: ["increase", "decrease", "stable", "insufficient_sample"] },
             { current: { visitors: 0, pageViews: 110, visits: 70, actions: 0 }, previous: { visitors: 0, pageViews: 100, visits: 100, actions: 30 }, statuses: ["zero_baseline", "stable", "decrease", "decrease"] },
         ];
         for (const { current, previous, statuses } of examples) {
             const snapshot: SiteTrafficOverview = { ...valid, kpi: current, comparison: { ...valid.comparison, status: "ready", kpi: previous }, insights: insightsFixture() };
             snapshot.insights.operations = trafficOperationsFixture(snapshot);
-            expect(snapshot.insights.operations.anomalies.metrics.map((metric) => metric.status) as string[]).toEqual(statuses);
+            expect(snapshot.insights.operations.anomalies.metrics.map((metric) => metric.status)).toEqual(statuses);
             await expect(withResponse(snapshot, () => getSiteTrafficOverview(query))).resolves.toEqual(snapshot);
         }
     });

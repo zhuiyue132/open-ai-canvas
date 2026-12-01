@@ -99,6 +99,11 @@ type DeleteEcommerceProjectsRequest struct {
 
 // EcommerceSkillPrompt reads only installed, active skills owned by this user.
 func (s *Service) EcommerceSkillPrompt(userID string, ids []string) (string, error) {
+	if len(ids) > 0 {
+		if err := s.RequireSkillAccess(userID); err != nil {
+			return "", err
+		}
+	}
 	if len(ids) > 8 {
 		return "", BadAuthRequest("每轮最多选择 8 个 Skills")
 	}
@@ -115,7 +120,7 @@ func (s *Service) EcommerceSkillPrompt(userID string, ids []string) (string, err
 		if err != nil {
 			return "", err
 		}
-		if !skill.IsAdded || skill.Status != 1 {
+		if !skill.IsAdded {
 			return "", BadAuthRequest("只能使用已安装且启用的技能")
 		}
 		file, err := s.SkillPackageFile(userID, id, "SKILL.md")
@@ -130,7 +135,7 @@ func (s *Service) EcommerceSkillPrompt(userID string, ids []string) (string, err
 		if err != nil {
 			return "", err
 		}
-		if !latest.IsAdded || latest.Status != 1 || latest.VersionID != skill.VersionID || latest.ContentHash != skill.ContentHash {
+		if !latest.IsAdded || latest.VersionID != skill.VersionID || latest.ContentHash != skill.ContentHash {
 			return "", creationConflict("技能在读取时已更新，请重新策划")
 		}
 		total += len(body)

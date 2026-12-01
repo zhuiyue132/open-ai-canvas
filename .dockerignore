@@ -14,6 +14,11 @@ data
 backend/data
 backend/*.db
 backend/server
+backend/cmd/server/server
+plugin-packages/official-payment-*/backend/provider
+plugin-packages/official-payment-*/backend/provider-linux-*
+plugin-packages/official-payment-*/backend/provider-darwin-*
+plugin-packages/official-payment-*/backend/provider-windows-*.exe
 .serena
 .local
 web/.next

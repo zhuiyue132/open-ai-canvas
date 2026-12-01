@@ -18,7 +18,11 @@
 - [后端数据库](content/docs/backend/backend-database.mdx)：表结构、枚举与迁移约定。
 - [NewAPI 渠道（第二版）](content/docs/backend/newapi-channel-2.mdx)
 - [渠道、模板与批量配置](content/docs/backend/channel-configuration.mdx)：按网站管理 Key 分组、复用能力与积分模板。
+- [请求协议管理](content/docs/backend/request-protocols.mdx)：自定义协议的上游地址、鉴权、请求与响应映射。
+- [官方视频模型与插件版本](content/docs/backend/official-video-protocols.mdx)
 - [视频 Token 计价](content/docs/backend/video-token-billing.mdx)
+- [图片用量计费](content/docs/backend/image-usage-billing.mdx)
+- [微信网站应用登录](content/docs/backend/wechat-login.mdx)
 - [画布数据同步](content/docs/backend/canvas-operations-sync.mdx)
 
 ## 能力与模块
@@ -28,7 +32,13 @@
 - [代码功能地图](content/docs/backend/code-map.mdx)
 - [画布 Agent 外观与 Live2D](content/docs/backend/canvas-agent-appearance.mdx)
 - [Agent 提示词策略](content/docs/backend/agent-prompt-policy.mdx)
+- [Agent MCP 连接与市场](content/docs/backend/agent-mcp.mdx)
 - [技能库与策展](content/docs/backend/skill-curation.mdx)
+- [灵感内容更新](content/docs/overview/inspiration-content.mdx)：安装或升级自带的灵感图库包，与管理员单独更新入口。
+- [相对深度视频](content/docs/backend/video-depth.mdx)
+- [EvoLink 音频模型](content/docs/backend/evolink-seed-audio.mdx)
+- [MiniMax 语音合成](content/docs/backend/minimax-speech.mdx)
+- [MiniMax H3 图片](content/docs/backend/minimax-h3-image.mdx)
 - [自定义更新公告](content/docs/backend/update-announcements.mdx)
 - [插件系统](content/docs/plugins/plugin-system.mdx) · [插件表面](content/docs/plugins/plugin-surfaces.mdx) · [支付插件运行时](content/docs/plugins/payment-plugin-runtime.mdx)
 - [AI 审美批改画布插件](content/docs/plugins/ai-art-critique.mdx)
@@ -42,7 +52,7 @@
 以下目录随上游同步保留，本仓库不新增、不作为决策依据；需要其中的事实时按路径引用：
 
 - `docs/adr/`：上游决策记录 10 篇；ADR-0001～0007 的站内手工剪辑方案已随产品减负退场，保留为历史决策，不再据此新增剪辑能力
-- `docs/design/`：上游设计沉淀 22 篇（含 `ui-review-evidence/` 截图与控制台日志）
+- `docs/design/`：上游设计沉淀 28 篇（含 `ui-review-evidence/` 截图与控制台日志）
 - `docs/plans/`：上游实施计划 11 篇
 - `docs/superpowers/specs/`：上游规格 2 篇
 

@@ -53,6 +53,7 @@ type ChannelModel struct {
 	Icon                         string               `json:"icon" gorm:"size:80"`
 	Capability                   string               `json:"capability" gorm:"size:32;index"`
 	Protocol                     ChannelInterfaceType `json:"protocol" gorm:"size:64;index"`
+	ProtocolRelease              string               `json:"protocolRelease,omitempty" gorm:"size:64;index"`
 	BillingMode                  string               `json:"billingMode" gorm:"size:32"`
 	UnitPriceMicrocredits        int64                `json:"unitPriceMicrocredits"`
 	InputTokenPriceMicrocredits  int64                `json:"inputTokenPriceMicrocredits"`
@@ -88,6 +89,7 @@ type ChannelModel struct {
 // SelectorKey 是规范化 JSON，用于 PostgreSQL 的活动规格唯一约束。旧的 Resolution / VideoSeconds
 // 仅保留给历史 API 与升级回填，不能再作为 SKU 唯一性依据。
 type ChannelModelPriceTier struct {
+	ImagePricing                     *ImagePricing     `json:"imagePricing,omitempty" gorm:"serializer:json;type:text"`
 	CostPricing                      CreditCostPricing `json:"-" gorm:"embedded;embeddedPrefix:cost_"`
 	ID                               string            `json:"id" gorm:"primaryKey;size:36"`
 	ChannelModelID                   string            `json:"channelModelId" gorm:"size:36;index;uniqueIndex:idx_channel_model_price_tier_active,priority:1,where:deleted_at IS NULL"`
@@ -119,7 +121,15 @@ type ChannelModelPriceTier struct {
 	DeletedAt                                  gorm.DeletedAt `json:"-" gorm:"index"`
 }
 
+type APICallProtocol struct {
+	ProtocolPluginID      string `json:"protocolPluginId,omitempty"`
+	ProtocolPluginName    string `json:"protocolPluginName,omitempty"`
+	ProtocolPluginVersion string `json:"protocolPluginVersion,omitempty"`
+	ProtocolProviderID    string `json:"protocolProviderId,omitempty"`
+}
+
 type ApiCallLog struct {
+	APICallProtocol
 	ID                     string        `json:"id" gorm:"primaryKey;size:36"`
 	UserID                 string        `json:"userId" gorm:"index;size:36;index:idx_api_logs_user_created,priority:1"`
 	TraceID                string        `json:"traceId,omitempty" gorm:"index;size:96"`
@@ -161,6 +171,8 @@ type ApiCallLog struct {
 	MediaCount            int                       `json:"mediaCount"`
 	MediaPreviewURL       string                    `json:"mediaPreviewUrl,omitempty" gorm:"-"`
 	MediaPreviewKind      string                    `json:"mediaPreviewKind,omitempty" gorm:"-"`
+	MediaWidth            int                       `json:"mediaWidth,omitempty" gorm:"-"`
+	MediaHeight           int                       `json:"mediaHeight,omitempty" gorm:"-"`
 	VideoSeconds          int                       `json:"videoSeconds"`
 	ProviderRequestID     string                    `json:"providerRequestId" gorm:"size:160"`
 	EstimatedCostMicros   int64                     `json:"estimatedCostMicros"`

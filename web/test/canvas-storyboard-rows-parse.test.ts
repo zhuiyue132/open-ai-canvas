@@ -10,6 +10,22 @@ function storyboardTask(resultJson: string): GenerationTask {
 // 后端 canvas_text 任务统一落 {mode, reasoning, text} 包装，模型输出正文嵌在 text 里；
 // 分镜解析必须穿透包装取内层 {title, rows}，同时兼容模板路径直接落顶层的结构。
 describe("storyboardRowsFromTask", () => {
+    test("按同场动作承接到新建的真实行 ID，首镜与换场独立", () => {
+        const task = storyboardTask(
+            JSON.stringify({
+                rows: [
+                    { id: "model-id", plotDescription: "递册", continuityOut: "官员左手持册", continueFromPrevious: true },
+                    { plotDescription: "接册", continueFromPrevious: true, continuityFromRowId: "untrusted-id" },
+                    { plotDescription: "次年开春", continueFromPrevious: false },
+                    { plotDescription: "旧任务的独立起幅", continuityFromRowId: "model-id" },
+                ],
+            }),
+        );
+        const { rows } = storyboardRowsFromTask(task);
+        expect(rows[0].id).not.toBe("model-id");
+        expect(rows.map((row) => row.continuityFromRowId)).toEqual([undefined, rows[0].id, undefined, undefined]);
+    });
+
     test("从 {mode, reasoning, text} 包装的 text 内层解析分镜行", () => {
         const payload = {
             title: "桃源三结义",

@@ -43,6 +43,7 @@
 | `taskCenterEnabled` | true | `/tasks` 显示「任务中心暂未开放」 | 侧栏创作历史、⌘K |
 | `pluginCenterEnabled` | true | `/plugins`、`/plugins/eagle` 显示「插件中心暂未开放」 | 侧栏插件 |
 | `creditsEnabled` | true | 隐藏钱包浮层、余额胶囊与 ⌘K 钱包项 | 无独立路由 |
+| `teamsEnabled` | **false** | `/teams` 与全部团队子路由显示「团队空间暂未开放」，顶栏空间切换与侧栏「公司与团队」隐藏 | 团队空间 |
 | `customChannelsEnabled` | true | `/settings` 仅隐藏「个人渠道」；对应深链回落到 `models` | 设置内；RunningHub 另由插件运行状态控制 |
 | `systemPluginsVisibleToUsers` | true | 用户端插件列表过滤系统插件 | `/plugins` |
 | `inspirationSourcesVisible` | true | 创作页隐藏灵感来源入口 | `/` |
@@ -55,7 +56,7 @@
 - **抵达**：`/` 或 `/create`；游客可直达（`web/src/lib/guest-workspace.ts` 白名单）。侧栏「创作」、⌘K「首页」。
 - **锚点**：`web/src/pages/create/index.tsx` → `web/src/pages/create/creation-workspace.tsx`；提交门 `web/src/pages/create/creation-submit-gate.ts`；云端 Agent 入口 `web/src/pages/create/creation-agent-entry.tsx`；API `web/src/services/api/creation-runs.ts`；后端 `backend/internal/handler/creation.go`。
 - **验收**：`cd web && bun test test/creation-submit-gate.test.ts test/creation-references.test.ts test/creation-inspirations.test.ts`。
-- **陷阱**：纵深灵感画廊的封面有就绪门控（`web/src/pages/create/creation-inspiration-tunnel.tsx`），页面刚挂载就截图会拿到空位；灵感来源受 `inspirationSourcesVisible` 控制。
+- **陷阱**：纵深灵感画廊的封面有就绪门控（`web/src/pages/create/creation-workspace-empty.tsx`），页面刚挂载就截图会拿到空位；灵感来源受 `inspirationSourcesVisible` 控制。
 
 ### 自由画布列表
 
@@ -145,6 +146,13 @@
 - **验收**：`cd web && bun test test/task-text-stream.test.ts test/task-media-fallback.test.ts`；文本任务 SSE 是 `GET /api/tasks/:id/text-events`。
 - **陷阱**：断线续传游标是递增的事件 `id`（`?after=<id>` 或 `Last-Event-ID`），**不是任务 ID**。把任务 ID 当游标会重放全量事件。
 
+### 团队空间
+
+- **抵达**：登录后在顶栏空间切换进入 `/teams`；团队工作台是 `/teams/:teamId`（索引跳 `canvas`），子路由 `/teams/:teamId/canvas`、`/teams/:teamId/canvas/:id`、`/teams/:teamId/assets`、`/teams/:teamId/create`、`/teams/:teamId/members`、`/teams/:teamId/wallet`，未匹配子路径落到 `/teams/:teamId/*` 的 404。侧栏「公司与团队」、创作页 `/teams/:teamId/create` 与 `/teams/:teamId/wallet` 还各自受 `creditsEnabled` 控制。
+- **锚点**：`web/src/pages/teams/index.tsx`（`TeamsPage` 与 `TeamWorkspacePage`）、`web/src/pages/teams/members.tsx`、`web/src/pages/teams/wallet.tsx`；顶栏与目录 `web/src/components/layout/workspace-top-bar.tsx`、`web/src/components/layout/team-space-switcher.tsx`、`web/src/components/layout/team-space-directory.tsx`；邀请 `web/src/components/layout/team-invitation-center.tsx`；API `web/src/services/api/teams.ts`；后端 `backend/internal/handler/team_assets.go`、`backend/internal/app/team.go`、`backend/internal/app/team_wallet.go`、`backend/internal/app/team_task.go`。
+- **验收**：`cd web && bun test test/teams-api.test.ts test/teams-canvas.interaction.test.tsx`；`cd backend && go test ./internal/app -run Team`。
+- **陷阱**：`teamsEnabled` 默认关闭，关闭后 `/teams` 全部分支渲染「团队空间暂未开放」，但成员、积分与作品数据保留；团队画布与个人画布共用同一套页面，切空间时靠 `teamIdFromPath` 判定作用域，把团队路径当普通画布排查会找错数据。
+
 ### 素材
 
 - **抵达**：`/assets`，页头「素材库」，右上可切「回收站」；侧栏「资产」。
@@ -225,6 +233,10 @@
 | 用户反馈 | `/admin/feedbacks` | `web/src/pages/admin/feedbacks/feedbacks-page.tsx` |
 | 推广管理 | `/admin/referral` | `web/src/pages/admin/referral/referral-admin-page.tsx` |
 | 渠道 | `/admin/channels` | `web/src/pages/admin/channels/channels-page.tsx` |
+| 请求协议 | `/admin/request-protocols` | `web/src/pages/admin/request-protocols/protocols-page.tsx`、编辑器 `web/src/pages/admin/request-protocols/protocol-editor.tsx`；API `web/src/services/api/request-protocols.ts`；验收 `cd web && bun test test/request-protocol-form.test.ts` |
+| 官方素材 | `/admin/official-assets` | `web/src/pages/admin/official-assets-page.tsx`；API `web/src/services/api/official-assets.ts`；后端 `backend/internal/handler/official_asset_routes.go`；验收 `cd backend && go test ./internal/handler -run OfficialAsset` |
+| 官方素材推荐 | `/admin/official-asset-recommendations` | `web/src/pages/admin/official-asset-recommendations-page.tsx`；API `web/src/services/api/official-asset-recommendations.ts` |
+| MCP 连接与市场 | `/admin/mcp` | `web/src/pages/admin/mcp/mcp-page.tsx`、`web/src/components/mcp/mcp-manager.tsx`；API `web/src/services/api/agent-mcp.ts`；验收 `cd web && bun test test/mcp-configuration.test.ts test/mcp-settings.test.tsx` |
 | 前台模型 | `/admin/models` | `web/src/pages/admin/logical-models/logical-models-page.tsx`（后台配置不受 `frontendModelsEnabled` 阻挡） |
 | 电商 Agent 配置 | `/admin/ecommerce/agent` | `web/src/pages/admin/ecommerce-agent-config-page.tsx`；阶段模型、提示词与创作助手策略 |
 | 电商知识与技能 | `/admin/ecommerce/library`、`/admin/ecommerce/library/skills`、`/admin/ecommerce/library/categories` | `web/src/pages/admin/ecommerce-management-page.tsx`；验收 `cd web && bun test test/ecommerce-admin-models.test.ts test/ecommerce-skills.test.ts` |

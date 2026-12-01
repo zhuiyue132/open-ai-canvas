@@ -2,19 +2,35 @@ import { http } from "@/services/api/request";
 import type { ModelTag } from "@/lib/model-tags";
 import type { AuthLoginMode } from "@/services/api/auth";
 
+export type RedeemAllowedCapability = "" | "image" | "video";
+
 export type CreditAccount = {
     userId: string;
     availableMicrocredits: number;
     reservedMicrocredits: number;
+    imageAvailableMicrocredits?: number;
+    imageReservedMicrocredits?: number;
+    videoAvailableMicrocredits?: number;
+    videoReservedMicrocredits?: number;
     version: number;
     createdAt: string;
     updatedAt: string;
 };
 
+export function totalAvailableMicrocredits(account?: Pick<CreditAccount, "availableMicrocredits" | "imageAvailableMicrocredits" | "videoAvailableMicrocredits"> | null): number {
+    if (!account) return 0;
+    return (account.availableMicrocredits || 0) + (account.imageAvailableMicrocredits || 0) + (account.videoAvailableMicrocredits || 0);
+}
+
+export function totalReservedMicrocredits(account?: Pick<CreditAccount, "reservedMicrocredits" | "imageReservedMicrocredits" | "videoReservedMicrocredits"> | null): number {
+    if (!account) return 0;
+    return (account.reservedMicrocredits || 0) + (account.imageReservedMicrocredits || 0) + (account.videoReservedMicrocredits || 0);
+}
+
 export type CreditLedgerEntry = {
     id: string;
     userId: string;
-    type: "redeem" | "payment_topup" | "admin_grant" | "consume" | "refund" | "admin_adjustment" | "signup_bonus" | "checkin_bonus" | "referral_commission";
+    type: "redeem" | "payment_topup" | "admin_grant" | "consume" | "refund" | "admin_adjustment" | "signup_bonus" | "checkin_bonus" | "referral_commission" | "team_transfer";
     amountMicrocredits: number;
     availableAfterMicrocredits: number;
     reservedAfterMicrocredits: number;
@@ -27,9 +43,31 @@ export type CreditLedgerEntry = {
     createdAt: string;
 };
 
+export type WalletBillingEntry = {
+    id: string;
+    type: "billing";
+    billingOrderId: string;
+    billingStatus: "reserved" | "running" | "settled" | "refunded" | "uncertain";
+    reservedMicrocredits: number;
+    chargedMicrocredits: number;
+    refundedMicrocredits: number;
+    model?: string;
+    scene?: string;
+    note?: string;
+    createdAt: string;
+};
+
+export type WalletCreditEntry = Pick<CreditLedgerEntry, "id" | "type" | "amountMicrocredits" | "model" | "scene" | "note" | "createdAt"> & {
+    paymentProviderId?: string;
+    paymentProviderName?: string;
+};
+
+export type WalletHistoryEntry = WalletBillingEntry | WalletCreditEntry;
+export type WalletHistoryType = "all" | "income" | "expenses" | "consume" | "refund";
+
 export type WalletSummary = {
     account: CreditAccount;
-    entries: CreditLedgerEntry[];
+    entries: WalletHistoryEntry[];
     total: number;
     page: number;
     pageSize: number;
@@ -60,7 +98,8 @@ export type ChannelModel = {
     icon: string;
     capability: "text" | "image" | "video" | "audio" | "";
     protocol?: import("@/lib/model-protocols").ModelProtocol;
-    billingMode: "fixed_request" | "per_second" | "token";
+    protocolRelease?: string;
+    billingMode: "fixed_request" | "per_second" | "token" | "image_usage";
     unitPriceMicrocredits: number;
     inputTokenPriceMicrocredits: number;
     outputTokenPriceMicrocredits: number;
@@ -81,6 +120,7 @@ export type ChannelModel = {
 };
 
 export type ChannelModelPriceTier = {
+    imagePricing?: ImagePricing | null;
     /** 仅管理员模型编辑接口返回，不能复制到用户模型目录。 */
     costPricing?: CreditCostPricing;
     id: string;
@@ -90,7 +130,7 @@ export type ChannelModelPriceTier = {
     resolution: string;
     videoSeconds: number;
     providerModelKey: string;
-    billingMode: "fixed_request" | "per_second" | "token";
+    billingMode: ChannelModel["billingMode"];
     unitPriceMicrocredits: number;
     inputTokenPriceMicrocredits: number;
     outputTokenPriceMicrocredits: number;
@@ -132,6 +172,7 @@ export type TokenPriceRule = {
 };
 
 export type CreditCostPricing = {
+    imagePricing?: ImagePricing | null;
     configured: boolean;
     unitPriceMicrocredits: number;
     inputTokenPriceMicrocredits: number;
@@ -141,6 +182,12 @@ export type CreditCostPricing = {
     /** 带参考视频的成本价：按秒档为每秒成本，视频 Token 档为 Token 成本；模型未开启参考视频计费时不生效。 */
     referenceVideoUnitPriceMicrocredits?: number;
     referenceVideoOutputTokenPriceMicrocredits?: number;
+};
+
+export type ImagePricing = {
+    inputPriceMicrocredits: number;
+    freeInputImages: number;
+    outputTiers: Array<{ maxPixels: number; unitPriceMicrocredits: number }>;
 };
 
 // 系统渠道模型的写入合同。标量价格只用于兼容旧管理请求；新的后台界面只提交 priceTiers。
@@ -157,6 +204,7 @@ export type ChannelModelMutation = {
     icon?: string;
     capability: ChannelModel["capability"];
     protocol?: ChannelModel["protocol"];
+    protocolRelease?: string;
     enabled?: boolean;
     priceCurrency?: ChannelModel["priceCurrency"];
     referenceVideoBilling?: boolean;
@@ -222,11 +270,24 @@ export type EmailSetting = {
     updatedAt?: string;
 };
 
+export function redeemCapabilityLabel(capability?: RedeemAllowedCapability | string): string {
+    switch (capability) {
+        case "image":
+            return "仅限图片";
+        case "video":
+            return "仅限视频";
+        default:
+            return "无限制";
+    }
+}
+
 export type RedeemBatch = {
     id: string;
     amountMicrocredits: number;
     count: number;
     note?: string;
+    onePerUser?: boolean;
+    allowedCapability?: RedeemAllowedCapability;
     createdBy: string;
     expiresAt?: string;
     createdAt: string;
@@ -260,6 +321,10 @@ export type AdminRedeemCodePage = {
 };
 
 export type BillingOrder = {
+    imagePricing?: ImagePricing | null;
+    imageUsage?: { inputImages: number; outputs: Array<{ index: number; width: number; height: number }>; source: string } | null;
+    imageInputImages?: number;
+    imageMaxOutputImages?: number;
     id: string;
     userId: string;
     /** 仅管理端计费核对列表返回。 */
@@ -270,7 +335,7 @@ export type BillingOrder = {
     model: string;
     capability: string;
     scene: string;
-    billingMode: "fixed_request" | "per_second" | "token";
+    billingMode: ChannelModel["billingMode"];
     unitPriceMicrocredits: number;
     multiplierBasisPoints: number;
     quantity: number;
@@ -289,7 +354,7 @@ export type BillingOrder = {
     cacheWriteTokens?: number;
     usageAvailable: boolean;
     videoFormulaTokens?: number;
-    usageSource?: "provider" | "video_formula";
+    usageSource?: "provider" | "video_formula" | "provider_and_request" | "provider_and_media";
     status: "reserved" | "running" | "settled" | "refunded" | "uncertain";
     providerRequestId?: string;
     error?: string;
@@ -299,7 +364,7 @@ export type BillingOrder = {
     updatedAt: string;
 };
 
-export function getWallet(page = 1, pageSize = 30, type = "all") {
+export function getWallet(page = 1, pageSize = 30, type: WalletHistoryType = "all") {
     return http.get<WalletSummary>("/wallet", { params: { type, page, pageSize } });
 }
 
@@ -397,6 +462,8 @@ export type ChannelCatalogDiff = {
     added: string[];
     retained: string[];
     missing: string[];
+    disabled?: string[];
+    unavailable?: string[];
     firstRead: boolean;
     baselineReset: boolean;
     readAt: string;
@@ -429,7 +496,7 @@ export function importAdminChannelModels(channelId: string, models: string[]) {
     return http.post<{ models: string[]; added: number }>(`/admin/channels/${encodeURIComponent(channelId)}/models/import`, { models });
 }
 
-export function testAdminChannelModel(channelId: string, input: Pick<ChannelModel, "modelKey" | "providerModelKey" | "capability" | "protocol"> & { capabilityConfig?: ChannelModel["capabilityConfig"] }) {
+export function testAdminChannelModel(channelId: string, input: Pick<ChannelModel, "modelKey" | "providerModelKey" | "capability" | "protocol" | "protocolRelease"> & { capabilityConfig?: ChannelModel["capabilityConfig"] }) {
     return http.post<{ durationMs: number }>(`/admin/channels/${encodeURIComponent(channelId)}/models/test`, input, { timeout: 10 * 60 * 1000 });
 }
 
@@ -439,6 +506,10 @@ export function createAdminChannelModel(channelId: string, input: ChannelModelMu
 
 export function updateAdminChannelModel(channelId: string, id: string, input: ChannelModelMutation) {
     return http.patch<{ model: ChannelModel }>(`/admin/channels/${encodeURIComponent(channelId)}/models/${encodeURIComponent(id)}`, input);
+}
+
+export function saveDisplayGroupModelOrder(group: string, ids: string[], expected: Record<string, number>) {
+    return http.put<{ saved: boolean }>("/admin/channel-models/group-order", { group, ids, expected });
 }
 
 export function updateAdminChannelModelSort(channelId: string, id: string, sortOrder: number) {
@@ -507,8 +578,11 @@ export type BatchChannelModelChanges = {
     /** 仅初始化未设置类型的模型；已有类型不能跨类型修改。 */
     capability?: Exclude<ChannelModel["capability"], "">;
     protocol?: string;
+    /** 目标插件发行版 SHA-256 摘要；传空串切换到当前发行版，省略沿用原行为。 */
+    protocolRelease?: string;
     displayName?: string;
     description?: string;
+    icon?: string;
     enabled?: boolean;
     /** 价格档的“可供用户使用”开关，应用于全部价格档，与模型启用独立。 */
     pricingEnabled?: boolean;
@@ -544,7 +618,7 @@ export function listAdminRedeemBatches(params: AdminFinanceListParams = {}) {
     return http.get<{ batches: RedeemBatch[]; total: number; page: number; pageSize: number }>("/admin/redeem-batches", { params });
 }
 
-export function createAdminRedeemBatch(input: { amountMicrocredits: number; count: number; note?: string; expiresAt?: string }) {
+export function createAdminRedeemBatch(input: { amountMicrocredits: number; count: number; note?: string; onePerUser?: boolean; allowedCapability?: RedeemAllowedCapability; expiresAt?: string }) {
     return http.post<{ batch: RedeemBatch; codes: string[] }>("/admin/redeem-batches", input, { timeout: 30_000 });
 }
 
