@@ -59,4 +59,5 @@ Status: implemented
 - 部署面：`docker compose --env-file <占位 env> -f <file> config --quiet` 覆盖 5 份编排与 2 个叠加组合、`nginx:1.27-alpine nginx -t` 全部通过。
 - 变更格式：`web/scripts/check-changed-formatting.mjs` 以 `origin/work` 为基准检查本次改动的 web 文件通过。
 - `bun scripts/verify-before-push.mjs --base origin/work` 14 项中 13 项通过；唯一失败的 `web:inspiration-release` 源于本机 `go` 为 1.22.3（`.tool-versions` 要求 1.26.11），该用例以 `GO111MODULE=off` 运行不触发工具链切换，用模块缓存里的 go1.26.11 运行同一用例通过。预演台 Chrome E2E 与其它检查并行时曾报「道具 tab not clickable」，单独运行 75 项断言全通过，属资源竞争。
+- 推送后 CI：`Quality checks` 首次运行在 `Vulnerability and secret scan` 变红——`bun audit --audit-level=critical` 命中新通告 GHSA-ghv9-86vm-4v8m（`cross-spawn >=7.0.0 <7.1.0`，Windows 批处理命令注入），eslint、shadcn、`@excalidraw/excalidraw`、`@react-three/drei` 四条链路都解析到 7.0.6。按「工具链与安全依赖」规则补 `overrides.cross-spawn = 7.1.2` 并只改锁文件里对应的两条记录（不夹带其他包 URL 归一化），`bun run audit:gate` 回到 0 critical，typecheck、lint、build 与 `bun test` 3847 项复跑通过。第二次推送后 `Quality checks`（11 个作业）、`Verify Agent Notes`、`Verify Feature Map` 全部通过。
 - 未做：本地 PostgreSQL / Redis 依赖用例、支付插件双架构重建、真实浏览器与真实上游验收。

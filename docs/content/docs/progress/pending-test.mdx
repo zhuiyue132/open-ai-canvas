@@ -6225,4 +6225,5 @@ URL 使用归属校验后的资源访问地址，本地存储也可签发厂商�
 - [ ] 浏览器验收：`/teams` 团队空间（空间切换、成员邀请、团队积分、团队画布与素材共享，`teamsEnabled` 默认关闭）；`/admin/mcp` 的市场安装、检测与工具授权；`/admin/request-protocols` 的自定义协议编辑与回执查询；`/admin/official-assets` 与 `/admin/official-asset-recommendations` 的素材发布与推荐位。
 - [ ] 真实上游验收：新收录的 curated 技能（短剧、电商、H3 运镜）按 GitHub 子目录安装与同步；灵感内容包首次安装、离线安装与后台单独更新；世界引擎运镜段与相对深度视频的真实任务。
 - 已验证：`bun scripts/verify-before-push.mjs --base origin/work` 14 项中 13 项通过（含变更格式、lint、全量前端测试、后端分片、预演台 Chrome E2E）。唯一失败项 `web:inspiration-release` 是本机 `go` 为 1.22.3、低于 `.tool-versions` 的 1.26.11：该用例以 `GO111MODULE=off` 运行，拿不到工具链切换，`os.OpenRoot` 不存在；改用模块缓存里的 go1.26.11 运行同一用例通过，属本地工具链缺口而非合并结果。预演台 E2E 在与其它检查并行时曾因资源竞争报「道具 tab not clickable」，单独运行 75 项断言全通过。
+- 已验证：推送后 CI 三个工作流全部通过。首轮 `Quality checks` 的 critical 依赖门禁因新通告 GHSA-ghv9-86vm-4v8m（`cross-spawn <7.1.0`）变红，补 `overrides.cross-spawn = 7.1.2` 后 `bun run audit:gate` 回到 0 critical，前端类型、lint、构建与全量测试复跑通过。
 - [ ] 本地未覆盖：PostgreSQL / Redis 依赖用例按设计跳过（由 CI 兜底）；支付插件双架构产物未在本地重建。
