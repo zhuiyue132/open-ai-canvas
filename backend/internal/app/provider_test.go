@@ -2727,16 +2727,23 @@ func TestRunNewAPIChannel2VideoTaskDownloadsTemporaryResult(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Fatalf("decode request: %v", err)
 			}
-			if body["model"] != "grok-image-video" || body["seconds"] != "15" || body["aspect_ratio"] != "9:16" || body["resolution"] != "720p" {
+			if body["model"] != "grok-image-video" || body["seconds"] != "15" {
 				t.Errorf("body = %#v", body)
 			}
-			images, ok := body["image_urls"].([]interface{})
-			if !ok || len(images) != 2 || images[0] != testReferenceImageDataURL {
-				t.Errorf("image_urls = %#v", body["image_urls"])
+			metadata, _ := body["metadata"].(map[string]interface{})
+			if metadata["ratio"] != "9:16" || metadata["resolution"] != "720p" {
+				t.Errorf("metadata = %#v", metadata)
 			}
-			videos, _ := body["video_urls"].([]interface{})
-			audios, _ := body["audio_urls"].([]interface{})
-			if len(videos) != 1 || len(audios) != 1 || body["generate_audio"] != true {
+			counts := map[interface{}]int{}
+			content, _ := metadata["content"].([]interface{})
+			for _, raw := range content {
+				item, _ := raw.(map[string]interface{})
+				counts[item["type"]]++
+				if item["type"] == "image_url" && item["image_url"].(map[string]interface{})["url"] != testReferenceImageDataURL {
+					t.Errorf("image block = %#v", item)
+				}
+			}
+			if counts["image_url"] != 2 || counts["video_url"] != 1 || counts["audio_url"] != 1 || metadata["generate_audio"] != true {
 				t.Errorf("multi-reference body = %#v", body)
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -2782,6 +2789,33 @@ func TestRunNewAPIChannel2VideoTaskDownloadsTemporaryResult(t *testing.T) {
 	if got := strings.Join(paths, ","); got != want {
 		t.Fatalf("paths = %q, want %q", got, want)
 	}
+}
+
+// newapiTaskMetadata 取 New API task 通道下发的 metadata 层。该 endpoint 只解码
+// model/prompt/seconds/size/images/duration/metadata，媒体与生成参数都只能放在这里。
+func newapiTaskMetadata(t *testing.T, body map[string]any) map[string]any {
+	t.Helper()
+	metadata, ok := body["metadata"].(map[string]any)
+	if !ok {
+		t.Fatalf("New API task 请求缺少 metadata：%#v", body)
+	}
+	return metadata
+}
+
+// newapiTaskContentURLs 按 wire 顺序取 metadata.content 中指定类型的素材地址。
+func newapiTaskContentURLs(t *testing.T, body map[string]any, mediaType string) []any {
+	t.Helper()
+	content, _ := newapiTaskMetadata(t, body)["content"].([]any)
+	urls := make([]any, 0, len(content))
+	for _, raw := range content {
+		item, _ := raw.(map[string]any)
+		if item["type"] != mediaType {
+			continue
+		}
+		media, _ := item[mediaType].(map[string]any)
+		urls = append(urls, media["url"])
+	}
+	return urls
 }
 
 func TestRunNewAPIChannel2VideoTaskResumesOriginalProviderTaskWithoutAnotherPost(t *testing.T) {
@@ -2891,8 +2925,8 @@ func TestNewAPIChannel2PluginSendsDeclaredResolution(t *testing.T) {
 		Config:          providerConfig{Model: "declared-video", InterfaceType: "newapi-channel-2", VideoSeconds: "6", Size: "16:9", VQuality: "2K"},
 		VideoCapability: profile,
 	})
-	if body["resolution"] != "1440p" {
-		t.Fatalf("resolution = %#v, want 1440p", body["resolution"])
+	if metadata := newapiTaskMetadata(t, body); metadata["resolution"] != "1440p" {
+		t.Fatalf("resolution = %#v, want 1440p", metadata["resolution"])
 	}
 }
 
@@ -2907,9 +2941,9 @@ func TestNewAPIChannel2PluginSendsAllReferenceImages(t *testing.T) {
 		},
 		Metadata: map[string]interface{}{"videoStartFrameNodeId": "first-frame", "videoEndFrameNodeId": "last-frame", "videoEditOperation": "image_to_video"},
 	})
-	images, _ := body["image_urls"].([]any)
+	images := newapiTaskContentURLs(t, body, "image_url")
 	if len(images) != 3 {
-		t.Fatalf("image_urls = %#v", images)
+		t.Fatalf("metadata.content images = %#v", images)
 	}
 }
 

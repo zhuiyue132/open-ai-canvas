@@ -41,6 +41,55 @@ func TestVideoReferencesWithMetadataImages(t *testing.T) {
 	}
 }
 
+func TestNewAPIVideoGenerationsCarriesMediaInMetadata(t *testing.T) {
+	adapter := officialPackageAdapter(t, "newapi-video-generations-v1.yingce-plugin", "newapi-channel-2")
+	request := GenerationRequest{
+		Model: "doubao-seedance-2-0-mini-260615", Prompt: "按 @视频1 重拍，主体用 @图片1", Operation: "reference_to_video",
+		Duration: 14, AspectRatio: "9:16", Resolution: "720p",
+		Images: []MediaReference{{ID: "subject", Role: "reference_image", URL: "subject.png", Order: 1}},
+		Videos: []MediaReference{{ID: "source", Role: "reference_video", URL: "source.mp4", Order: 1}},
+	}
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, spec)
+	// 该端点只解码 model/prompt/seconds/size/images/duration/metadata：写在外层的媒体与生成参数
+	// 会被 Go 的 JSON 解码静默丢弃，并产出一条与参考素材无关的纯文生视频。
+	for _, field := range []string{"image_urls", "video_urls", "audio_urls", "aspect_ratio", "resolution", "generate_audio"} {
+		if body[field] != nil {
+			t.Errorf("%s 不在该端点的解码结构内，必须放进 metadata", field)
+		}
+	}
+	if body["seconds"] != "14" || body["model"] != request.Model {
+		t.Errorf("顶层字段 = %v", body)
+	}
+	metadata, _ := body["metadata"].(map[string]any)
+	if metadata["ratio"] != "9:16" || metadata["resolution"] != "720p" || metadata["generate_audio"] != false {
+		t.Errorf("metadata 生成参数 = %v", metadata)
+	}
+	content, _ := metadata["content"].([]any)
+	if len(content) != 2 {
+		t.Fatalf("metadata.content = %v", content)
+	}
+	image, _ := content[0].(map[string]any)
+	video, _ := content[1].(map[string]any)
+	if image["type"] != "image_url" || image["role"] != "reference_image" || image["image_url"].(map[string]any)["url"] != "subject.png" {
+		t.Errorf("图片素材块 = %v", image)
+	}
+	if video["type"] != "video_url" || video["role"] != "reference_video" || video["video_url"].(map[string]any)["url"] != "source.mp4" {
+		t.Errorf("视频素材块 = %v", video)
+	}
+	prompt, err := adapter.Metadata().VideoReferences.Bind(request, &spec)
+	if err != nil || prompt.Tokens["subject"] != "参考图1" {
+		t.Fatalf("reference binding=%v err=%v", prompt.Tokens, err)
+	}
+	prompt.Set("按 参考图1 重拍")
+	if spec.Body.(map[string]any)["prompt"] != "按 参考图1 重拍" {
+		t.Fatalf("提示词槽位写错：%v", spec.Body)
+	}
+}
+
 func TestIndexedVideoReferenceSlots(t *testing.T) {
 	rule := VideoReferenceContract{Layout: "indexed-images", Token: "@图片{n}"}
 	request := GenerationRequest{Prompt: "参考图1和参考图2", Images: []MediaReference{{ID: "one", URL: "one.png"}, {ID: "two", URL: "two.png"}}}

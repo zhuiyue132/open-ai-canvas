@@ -36,6 +36,7 @@ type videoReferenceReader func(map[string]any, []RequestFilePart) (videoWireProm
 
 var videoReferenceReaders = map[string]videoReferenceReader{
 	"content":                     contentReferences,
+	"metadata-content":            metadataContentReferences,
 	"input-media":                 inputMediaReferences("reference_image", false),
 	"input-image-media":           inputMediaReferences("image_url", false),
 	"input-media-top-prompt":      inputMediaReferences("reference_image", true),
@@ -216,6 +217,25 @@ func contentReferences(body map[string]any, _ []RequestFilePart) (videoWirePromp
 				wire.slots = append(wire.slots, videoImageSlot{value: value, role: "reference_image"})
 			}
 		}
+	}
+	return wire, nil
+}
+
+// metadataContentReferences 读 New API task 通道的 metadata.content：该 endpoint 只把 metadata
+// 透传给厂商适配器，参考素材和生成参数都放在这一层，顶层只有 model/prompt/seconds。
+// 编号按图片在 wire 数组中的位次，首尾帧同样占位，与短剧绑定表的参考图序号一致。
+func metadataContentReferences(body map[string]any, _ []RequestFilePart) (videoWirePrompt, error) {
+	wire := videoWirePrompt{body: body, key: "prompt"}
+	metadata, _ := body["metadata"].(map[string]any)
+	items, _ := metadata["content"].([]any)
+	for _, raw := range items {
+		item, _ := raw.(map[string]any)
+		if item["type"] != "image_url" {
+			continue
+		}
+		image, _ := item["image_url"].(map[string]any)
+		value, _ := image["url"].(string)
+		wire.slots = append(wire.slots, videoImageSlot{value: value})
 	}
 	return wire, nil
 }

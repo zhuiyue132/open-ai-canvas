@@ -155,8 +155,15 @@ func TestProviderDramaReferenceActualOrderAndMultiDigitReplacement(t *testing.T)
 	if body["prompt"] != "参考图10牵着参考图1，背景是参考图2。" {
 		t.Fatalf("must rewrite once from actual adapter order: %+v", body)
 	}
-	urls := body["image_urls"].([]any)
-	if urls[0] != images[1].URL || urls[1] != images[9].URL || urls[9] != images[0].URL {
+	content, _ := body["metadata"].(map[string]any)["content"].([]any)
+	urls := make([]any, 0, len(content))
+	for _, item := range content {
+		if media, _ := item.(map[string]any); media["type"] == "image_url" {
+			image, _ := media["image_url"].(map[string]any)
+			urls = append(urls, image["url"])
+		}
+	}
+	if len(urls) != len(images) || urls[0] != images[1].URL || urls[1] != images[9].URL || urls[9] != images[0].URL {
 		t.Fatalf("unexpected actual image order: %v", urls)
 	}
 }
@@ -285,7 +292,7 @@ func TestProviderDramaReferenceDuplicateURLsRequireEveryBoundImage(t *testing.T)
 	}
 	spec = buildDramaReferenceSpec(t, input, request)
 	body, _ := requestAsMap(spec.Body)
-	body["image_urls"] = []any{input.ReferenceImages[0].URL}
+	body["metadata"].(map[string]any)["content"] = []any{map[string]any{"type": "image_url", "image_url": map[string]any{"url": input.ReferenceImages[0].URL}}}
 	spec.Body = body
 	if err := compileDramaReferenceRequest(input, request, &spec, input.Config.InterfaceType); err == nil || !strings.Contains(err.Error(), "参考图2 未包含") {
 		t.Fatalf("dropping a duplicate must reject the missing binding: %v", err)
@@ -421,8 +428,8 @@ func TestProviderDramaReferenceHTTPPayloadUsesCompiledPrompt(t *testing.T) {
 		t.Fatalf("HTTP received wrong prompt: %+v", captured)
 	}
 	want := []any{"https://media.example/frame.png", "https://media.example/hero.png", "https://media.example/scene.png"}
-	if !reflect.DeepEqual(captured["image_urls"], want) {
-		t.Fatalf("HTTP received wrong image order: %+v", captured)
+	if got := newapiTaskContentURLs(t, captured, "image_url"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("HTTP received wrong image order: %+v", got)
 	}
 	if input.Prompt != "参考图1：人物\n参考图2：场景\n\n@参考图1走入参考图 2。" {
 		t.Fatal("provider compilation mutated stored editing prompt")

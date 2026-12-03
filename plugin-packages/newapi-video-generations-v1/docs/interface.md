@@ -21,15 +21,15 @@
 | 统一字段 | 类型 | 必填 | 上游映射 | 说明 |
 | --- | --- | --- | --- | --- |
 | `model` | string | 是 | `model` | 视频模型 ID。 |
-| `prompt` | string | 是 | `prompt/content/input` | 视频提示词。 |
-| `images` | media[] | 否 | `first/last/reference image` | 显式 role 图片输入。 |
-| `videos` | media[] | 否 | `reference video` | 参考视频。 |
-| `audios` | media[] | 否 | `reference audio/voice` | 参考音频或音色。 |
-| `duration` | integer | 否 | `duration/seconds` | 时长秒数。 |
-| `aspectRatio` | string | 否 | `ratio/aspect_ratio/size` | 画幅比例或尺寸。 |
-| `resolution` | string | 否 | `resolution` | 分辨率档位。 |
-| `generateAudio` | boolean | 否 | `generate_audio` | 是否生成音频。 |
-| `watermark` | boolean | 否 | `watermark` | 水印开关。 |
+| `prompt` | string | 是 | `prompt` | 视频提示词。 |
+| `images` | media[] | 否 | `metadata.content[].image_url` | 显式 role 图片输入，默认 role 为 `reference_image`。 |
+| `videos` | media[] | 否 | `metadata.content[].video_url` | 参考视频，默认 role 为 `reference_video`。 |
+| `audios` | media[] | 否 | `metadata.content[].audio_url` | 参考音频或音色，默认 role 为 `reference_audio`。 |
+| `duration` | integer | 否 | `seconds` | 时长秒数。 |
+| `aspectRatio` | string | 否 | `metadata.ratio` | 画幅比例，缺省 `16:9`。 |
+| `resolution` | string | 否 | `metadata.resolution` | 分辨率档位。 |
+| `generateAudio` | boolean | 否 | `metadata.generate_audio` | 是否生成音频。 |
+| `watermark` | boolean | 否 | `metadata.watermark` | 水印开关。该端点目前未下发，留待厂商适配器开放。 |
 | `providerOptions` | object | 否 | `provider-specific fields` | 插件命名空间内的厂商扩展字段。 |
 
 ## 上游请求模板逐字段清单
@@ -44,12 +44,10 @@
 | `create.body.model` | `{"$ref":"request.model"}` |
 | `create.body.prompt` | `{"$ref":"request.prompt"}` |
 | `create.body.seconds` | `{"$toString":{"$ref":"request.duration"}}` |
-| `create.body.aspect_ratio` | `{"$coalesce":[{"$ref":"request.aspectRatio"},"16:9"]}` |
-| `create.body.resolution` | `{"$omitEmpty":{"$ref":"request.resolution"}}` |
-| `create.body.generate_audio` | `{"$ref":"request.generateAudio"}` |
-| `create.body.image_urls` | `{"$omitEmpty":{"$map":{"from":{"$sortByOrder":{"$ref":"request.images"}},"as":"media","in":{"$ref":"media.value"}}}}` |
-| `create.body.video_urls` | `{"$omitEmpty":{"$map":{"from":{"$sortByOrder":{"$ref":"request.videos"}},"as":"media","in":{"$ref":"media.value"}}}}` |
-| `create.body.audio_urls` | `{"$omitEmpty":{"$map":{"from":{"$sortByOrder":{"$ref":"request.audios"}},"as":"media","in":{"$ref":"media.value"}}}}` |
+| `create.body.metadata.content` | `{"$omitEmpty":{"$concatArrays":[image_url,video_url,audio_url]}}` |
+| `create.body.metadata.ratio` | `{"$coalesce":[{"$ref":"request.aspectRatio"},"16:9"]}` |
+| `create.body.metadata.resolution` | `{"$omitEmpty":{"$ref":"request.resolution"}}` |
+| `create.body.metadata.generate_audio` | `{"$ref":"request.generateAudio"}` |
 | `poll.method` | `"GET"` |
 | `poll.path` | `"/v1/video/generations/{{taskId}}"` |
 
@@ -78,6 +76,20 @@
 
 该包只代表上述线协议 profile；同一品牌的其他 endpoint、云区域或网关包装必须使用独立插件，不能根据模型名猜测。
 
+### 为什么参考素材只能走 metadata
+
+`POST /v1/video/generations` 的解码结构是固定的 `TaskSubmitReq`，只有
+`prompt / model / mode / image / images / size / duration / seconds / input_reference / metadata`
+这几个 JSON 字段。Go 的 `encoding/json` 默认丢弃未知字段且不报错，所以写成
+`image_urls` / `video_urls` / `aspect_ratio` / `resolution` / `generate_audio`
+会得到 `200` 和一条任务，但参考素材与画幅全部丢失，最终产出的是纯文生视频。
+
+厂商适配器随后把 `metadata` 反序列化进自己的请求体（豆包 task 适配器为此暴露了
+`content / ratio / resolution / generate_audio / watermark`）。因此本插件把媒体和生成参数
+一律放在 `metadata` 内，顶层只留 `model`、`prompt`、`seconds`。
+
+改这个模板前先核对该端点的解码结构；`TaskSubmitReq` 增加字段后才可以把对应参数移回顶层。
+
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
 
@@ -88,7 +100,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "newapi-video-generations-v1",
   "name": "NewAPI Video Generations Channel 2",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "author": "NewAPI / 意绘",
   "description": "NewAPI Video Generations Channel 2 独立请求协议插件。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
@@ -128,7 +140,7 @@
           "field": "apiKey"
         },
         "videoReferences": {
-          "layout": "image-urls",
+          "layout": "metadata-content",
           "token": "参考图{n}"
         },
         "parameters": [
@@ -226,65 +238,106 @@
                 "$ref": "request.duration"
               }
             },
-            "aspect_ratio": {
-              "$coalesce": [
-                {
-                  "$ref": "request.aspectRatio"
-                },
-                "16:9"
-              ]
-            },
-            "resolution": {
-              "$omitEmpty": {
-                "$ref": "request.resolution"
-              }
-            },
-            "generate_audio": {
-              "$ref": "request.generateAudio"
-            },
-            "image_urls": {
-              "$omitEmpty": {
-                "$map": {
-                  "from": {
-                    "$sortByOrder": {
-                      "$ref": "request.images"
+            "metadata": {
+              "content": {
+                "$omitEmpty": {
+                  "$concatArrays": [
+                    {
+                      "$map": {
+                        "from": {
+                          "$sortByOrder": {
+                            "$ref": "request.images"
+                          }
+                        },
+                        "as": "media",
+                        "in": {
+                          "type": "image_url",
+                          "image_url": {
+                            "url": {
+                              "$ref": "media.value"
+                            }
+                          },
+                          "role": {
+                            "$coalesce": [
+                              {
+                                "$ref": "media.role"
+                              },
+                              "reference_image"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "$map": {
+                        "from": {
+                          "$sortByOrder": {
+                            "$ref": "request.videos"
+                          }
+                        },
+                        "as": "media",
+                        "in": {
+                          "type": "video_url",
+                          "video_url": {
+                            "url": {
+                              "$ref": "media.value"
+                            }
+                          },
+                          "role": {
+                            "$coalesce": [
+                              {
+                                "$ref": "media.role"
+                              },
+                              "reference_video"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "$map": {
+                        "from": {
+                          "$sortByOrder": {
+                            "$ref": "request.audios"
+                          }
+                        },
+                        "as": "media",
+                        "in": {
+                          "type": "audio_url",
+                          "audio_url": {
+                            "url": {
+                              "$ref": "media.value"
+                            }
+                          },
+                          "role": {
+                            "$coalesce": [
+                              {
+                                "$ref": "media.role"
+                              },
+                              "reference_audio"
+                            ]
+                          }
+                        }
+                      }
                     }
-                  },
-                  "as": "media",
-                  "in": {
-                    "$ref": "media.value"
-                  }
+                  ]
                 }
-              }
-            },
-            "video_urls": {
-              "$omitEmpty": {
-                "$map": {
-                  "from": {
-                    "$sortByOrder": {
-                      "$ref": "request.videos"
-                    }
+              },
+              "ratio": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.aspectRatio"
                   },
-                  "as": "media",
-                  "in": {
-                    "$ref": "media.value"
-                  }
+                  "16:9"
+                ]
+              },
+              "resolution": {
+                "$omitEmpty": {
+                  "$ref": "request.resolution"
                 }
-              }
-            },
-            "audio_urls": {
-              "$omitEmpty": {
-                "$map": {
-                  "from": {
-                    "$sortByOrder": {
-                      "$ref": "request.audios"
-                    }
-                  },
-                  "as": "media",
-                  "in": {
-                    "$ref": "media.value"
-                  }
-                }
+              },
+              "generate_audio": {
+                "$ref": "request.generateAudio"
               }
             }
           }
