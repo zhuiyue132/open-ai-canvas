@@ -90,6 +90,53 @@ func TestNewAPIVideoGenerationsCarriesMediaInMetadata(t *testing.T) {
 	}
 }
 
+func TestNewAPIVideoGenerationsSeedanceTaskType(t *testing.T) {
+	adapter := officialPackageAdapter(t, "newapi-video-generations-v1.yingce-plugin", "newapi-channel-2")
+	cases := []struct {
+		name         string
+		taskType     string
+		wantSeconds  string
+		wantRatio    string
+		wantDuration any
+	}{
+		{name: "auto", taskType: "auto", wantSeconds: "21", wantRatio: "16:9", wantDuration: nil},
+		{name: "edit", taskType: "edit", wantSeconds: "0", wantRatio: "adaptive", wantDuration: float64(-1)},
+		{name: "extend", taskType: "extend", wantSeconds: "21", wantRatio: "adaptive", wantDuration: nil},
+		{name: "reference", taskType: "reference", wantSeconds: "21", wantRatio: "16:9", wantDuration: nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			request := GenerationRequest{
+				Model: "doubao-seedance-2-5-260628", Prompt: "原样输出参考视频", Duration: 21, AspectRatio: "16:9", Resolution: "720p",
+				Videos:          []MediaReference{{URL: "source.mp4", Role: "reference_video"}},
+				ProviderOptions: map[string]map[string]any{"newapi-channel-2": {"omni_reference_task_type": tc.taskType}},
+			}
+			spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := manifestTestBody(t, spec)
+			if body["seconds"] != tc.wantSeconds {
+				t.Fatalf("seconds = %#v, want %q", body["seconds"], tc.wantSeconds)
+			}
+			metadata, _ := body["metadata"].(map[string]any)
+			if metadata["ratio"] != tc.wantRatio {
+				t.Fatalf("metadata.ratio = %#v, want %q", metadata["ratio"], tc.wantRatio)
+			}
+			gotDuration, hasDuration := metadata["duration"]
+			if tc.wantDuration == nil {
+				if hasDuration {
+					t.Fatalf("metadata.duration = %#v, want omitted", gotDuration)
+				}
+				return
+			}
+			if !hasDuration || gotDuration != tc.wantDuration {
+				t.Fatalf("metadata.duration = %#v (present=%v), want %#v", gotDuration, hasDuration, tc.wantDuration)
+			}
+		})
+	}
+}
+
 func TestIndexedVideoReferenceSlots(t *testing.T) {
 	rule := VideoReferenceContract{Layout: "indexed-images", Token: "@图片{n}"}
 	request := GenerationRequest{Prompt: "参考图1和参考图2", Images: []MediaReference{{ID: "one", URL: "one.png"}, {ID: "two", URL: "two.png"}}}

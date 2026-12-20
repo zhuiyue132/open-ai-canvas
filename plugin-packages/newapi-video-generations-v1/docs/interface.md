@@ -30,6 +30,7 @@
 | `resolution` | string | 否 | `metadata.resolution` | 分辨率档位。 |
 | `generateAudio` | boolean | 否 | `metadata.generate_audio` | 是否生成音频。 |
 | `watermark` | boolean | 否 | `metadata.watermark` | 水印开关。该端点目前未下发，留待厂商适配器开放。 |
+| `omni_reference_task_type` | string | 否 | `providerOptions.newapi-channel-2.omni_reference_task_type` | Seedance 2.5 任务类型：auto/reference/edit/extend。edit 时本地将 `metadata.ratio` 固定为 `adaptive`、`metadata.duration` 固定为 `-1`，顶层 `seconds` 置 `0`；extend 时只固定画幅 `adaptive`。NewAPI 中转会丢弃本字段，仅用于宿主侧参数适配。 |
 | `providerOptions` | object | 否 | `provider-specific fields` | 插件命名空间内的厂商扩展字段。 |
 
 ## 上游请求模板逐字段清单
@@ -43,9 +44,10 @@
 | `create.contentType` | `"application/json"` |
 | `create.body.model` | `{"$ref":"request.model"}` |
 | `create.body.prompt` | `{"$ref":"request.prompt"}` |
-| `create.body.seconds` | `{"$toString":{"$ref":"request.duration"}}` |
+| `create.body.seconds` | `{"$if":{"condition":{"$eq":[{"$ref":"request.providerOptions.newapi-channel-2.omni_reference_task_type"},"edit"]},"then":"0","else":{"$toString":{"$ref":"request.duration"}}}}` |
 | `create.body.metadata.content` | `{"$omitEmpty":{"$concatArrays":[image_url,video_url,audio_url]}}` |
-| `create.body.metadata.ratio` | `{"$coalesce":[{"$ref":"request.aspectRatio"},"16:9"]}` |
+| `create.body.metadata.ratio` | `{"$if":{"condition":{"$or":[{"$eq":[{"$ref":"request.providerOptions.newapi-channel-2.omni_reference_task_type"},"edit"]},{"$eq":[{"$ref":"request.providerOptions.newapi-channel-2.omni_reference_task_type"},"extend"]}]},"then":"adaptive","else":{"$coalesce":[{"$ref":"request.aspectRatio"},"16:9"]}}}` |
+| `create.body.metadata.duration` | `{"$if":{"condition":{"$eq":[{"$ref":"request.providerOptions.newapi-channel-2.omni_reference_task_type"},"edit"]},"then":-1,"else":null}}` |
 | `create.body.metadata.resolution` | `{"$omitEmpty":{"$ref":"request.resolution"}}` |
 | `create.body.metadata.generate_audio` | `{"$ref":"request.generateAudio"}` |
 | `poll.method` | `"GET"` |
@@ -53,7 +55,7 @@
 
 ## Provider 扩展键
 
-- 无额外扩展键。
+- `providerOptions.newapi-channel-2.omni_reference_task_type`
 
 动态模型或工作流允许使用文档声明的完整 `parameters/input/extra_body` 对象；该对象是协议本身的开放 schema，不会被宿主裁剪。
 
@@ -90,6 +92,10 @@
 
 改这个模板前先核对该端点的解码结构；`TaskSubmitReq` 增加字段后才可以把对应参数移回顶层。
 
+### Seedance 2.5 视频编辑任务（NewAPI 中转）
+
+NewAPI 的 Doubao 适配器会丢弃 `omni_reference_task_type`，但会把 `metadata.ratio` 和 `metadata.duration` 透传给方舟。因此本插件在 `providerOptions.newapi-channel-2.omni_reference_task_type=edit` 时，于本地把顶层 `seconds` 置 0（避免 NewAPI 用 `seconds > 0` 覆盖 duration）、`metadata.ratio` 固定为 `adaptive`、`metadata.duration` 固定为 `-1`；`extend` 时只把画幅固定为 `adaptive`。上游仍按提示词自动识别 Seedance 视频编辑任务；`auto` 与 `reference` 保持用户选择的画幅和时长。
+
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
 
@@ -100,7 +106,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "newapi-video-generations-v1",
   "name": "NewAPI Video Generations Channel 2",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "author": "NewAPI / 意绘",
   "description": "NewAPI Video Generations Channel 2 独立请求协议插件。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
@@ -215,6 +221,13 @@
             "description": "水印开关。"
           },
           {
+            "name": "omni_reference_task_type",
+            "type": "string",
+            "required": false,
+            "mapping": "providerOptions.newapi-channel-2.omni_reference_task_type",
+            "description": "Seedance 2.5 任务类型：auto/reference/edit/extend。edit 时本地将 metadata.ratio 固定为 adaptive、metadata.duration 固定为 -1，顶层 seconds 置 0；extend 时仅固定画幅 adaptive。NewAPI 中转会丢弃本字段，仅用于宿主侧参数适配。"
+          },
+          {
             "name": "providerOptions",
             "type": "object",
             "required": false,
@@ -234,8 +247,21 @@
               "$ref": "request.prompt"
             },
             "seconds": {
-              "$toString": {
-                "$ref": "request.duration"
+              "$if": {
+                "condition": {
+                  "$eq": [
+                    {
+                      "$ref": "request.providerOptions.newapi-channel-2.omni_reference_task_type"
+                    },
+                    "edit"
+                  ]
+                },
+                "then": "0",
+                "else": {
+                  "$toString": {
+                    "$ref": "request.duration"
+                  }
+                }
               }
             },
             "metadata": {
@@ -324,12 +350,51 @@
                 }
               },
               "ratio": {
-                "$coalesce": [
-                  {
-                    "$ref": "request.aspectRatio"
+                "$if": {
+                  "condition": {
+                    "$or": [
+                      {
+                        "$eq": [
+                          {
+                            "$ref": "request.providerOptions.newapi-channel-2.omni_reference_task_type"
+                          },
+                          "edit"
+                        ]
+                      },
+                      {
+                        "$eq": [
+                          {
+                            "$ref": "request.providerOptions.newapi-channel-2.omni_reference_task_type"
+                          },
+                          "extend"
+                        ]
+                      }
+                    ]
                   },
-                  "16:9"
-                ]
+                  "then": "adaptive",
+                  "else": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.aspectRatio"
+                      },
+                      "16:9"
+                    ]
+                  }
+                }
+              },
+              "duration": {
+                "$if": {
+                  "condition": {
+                    "$eq": [
+                      {
+                        "$ref": "request.providerOptions.newapi-channel-2.omni_reference_task_type"
+                      },
+                      "edit"
+                    ]
+                  },
+                  "then": -1,
+                  "else": null
+                }
               },
               "resolution": {
                 "$omitEmpty": {

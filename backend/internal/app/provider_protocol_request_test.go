@@ -41,6 +41,27 @@ func TestProtocolRequestReferenceDurations(t *testing.T) {
 	}
 }
 
+func TestProtocolRequestCarriesVideoTaskTypeOptions(t *testing.T) {
+	request := protocolRequestFromInput(canvasGenerationInput{
+		Mode: "video",
+		Config: providerConfig{
+			InterfaceType: "newapi-channel-2",
+			Model:         "doubao-seedance-2-5-260628",
+			Size:          "16:9",
+			VideoSeconds:  "21",
+		},
+		Metadata: map[string]any{
+			"providerOptions": map[string]any{
+				"newapi-channel-2": map[string]any{"omni_reference_task_type": "edit"},
+			},
+		},
+	})
+
+	if got := request.ProviderOptions["newapi-channel-2"]["omni_reference_task_type"]; got != "edit" {
+		t.Fatalf("video task type = %#v, want edit", got)
+	}
+}
+
 func TestProtocolRequestFromInputUsesConfiguredBase64ForOpenAIImage(t *testing.T) {
 	request := protocolRequestFromInput(canvasGenerationInput{
 		Mode: "image",

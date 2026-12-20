@@ -24,6 +24,7 @@ const gte = (left, right) => ({ $gte: [left, right] });
 const lt = (left, right) => ({ $lt: [left, right] });
 const lte = (left, right) => ({ $lte: [left, right] });
 const and = (...values) => ({ $and: values });
+const or = (...values) => ({ $or: values });
 const len = (value) => ({ $len: value });
 const lower = (value) => ({ $lower: value });
 const trim = (value) => ({ $trim: value });
@@ -682,16 +683,32 @@ add({
   poll: { method: "GET", path: "/v1/videos/{{taskId}}" }, response: asyncResponse("video", { message: newAPITaskMessage })
 });
 
+const newAPIRelayTaskType = ref("request.providerOptions.newapi-channel-2.omni_reference_task_type");
+const newAPIRelayTaskParams = [
+  ...videoParams.slice(0, -1),
+  ["omni_reference_task_type", "string", false, "providerOptions.newapi-channel-2.omni_reference_task_type", "Seedance 2.5 任务类型：auto/reference/edit/extend。edit 时本地将 metadata.ratio 固定为 adaptive、metadata.duration 固定为 -1，顶层 seconds 置 0；extend 时仅固定画幅 adaptive。NewAPI 中转会丢弃本字段，仅用于宿主侧参数适配。"],
+  videoParams[videoParams.length - 1]
+];
+
 add({
-  id: "newapi-video-generations-v1", version: "2.0.1", providerId: "newapi-channel-2", name: "NewAPI Video Generations Channel 2", vendor: "NewAPI", capability: "video",
-  videoReferences: numberedImages("image-urls"),
-  baseUrl: "http://127.0.0.1:3000", auth: bearer, params: videoParams, requiresPublicMediaUrls: true,
+  id: "newapi-video-generations-v1", version: "2.0.3", providerId: "newapi-channel-2", name: "NewAPI Video Generations Channel 2", vendor: "NewAPI", capability: "video",
+  videoReferences: { layout: "metadata-content", token: "参考图{n}" },
+  baseUrl: "http://127.0.0.1:3000", auth: bearer, params: newAPIRelayTaskParams, requiresPublicMediaUrls: true,
+  notes: "该包只代表上述线协议 profile；同一品牌的其他 endpoint、云区域或网关包装必须使用独立插件，不能根据模型名猜测。\n\n### 为什么参考素材只能走 metadata\n\n`POST /v1/video/generations` 的解码结构是固定的 `TaskSubmitReq`，只有\n`prompt / model / mode / image / images / size / duration / seconds / input_reference / metadata`\n这几个 JSON 字段。Go 的 `encoding/json` 默认丢弃未知字段且不报错，所以写成\n`image_urls` / `video_urls` / `aspect_ratio` / `resolution` / `generate_audio`\n会得到 `200` 和一条任务，但参考素材与画幅全部丢失，最终产出的是纯文生视频。\n\n厂商适配器随后把 `metadata` 反序列化进自己的请求体（豆包 task 适配器为此暴露了\n`content / ratio / resolution / generate_audio / watermark`）。因此本插件把媒体和生成参数\n一律放在 `metadata` 内，顶层只留 `model`、`prompt`、`seconds`。\n\n改这个模板前先核对该端点的解码结构；`TaskSubmitReq` 增加字段后才可以把对应参数移回顶层。\n\n### Seedance 2.5 视频编辑任务（NewAPI 中转）\n\nNewAPI 的 Doubao 适配器会丢弃 `omni_reference_task_type`，但会把 `metadata.ratio` 和 `metadata.duration` 透传给方舟。因此本插件在 `providerOptions.newapi-channel-2.omni_reference_task_type=edit` 时，于本地把顶层 `seconds` 置 0（避免 NewAPI 用 `seconds > 0` 覆盖 duration）、`metadata.ratio` 固定为 `adaptive`、`metadata.duration` 固定为 `-1`；`extend` 时只把画幅固定为 `adaptive`。上游仍按提示词自动识别 Seedance 视频编辑任务；`auto` 与 `reference` 保持用户选择的画幅和时长。",
   create: jsonCreate("/v1/video/generations", {
-    model: ref("request.model"), prompt: ref("request.prompt"), seconds: { $toString: ref("request.duration") },
-    aspect_ratio: coalesce(ref("request.aspectRatio"), "16:9"), resolution: omit(ref("request.resolution")), generate_audio: ref("request.generateAudio"),
-    image_urls: omit(map({ $sortByOrder: ref("request.images") }, "media", ref("media.value"))),
-    video_urls: omit(map({ $sortByOrder: ref("request.videos") }, "media", ref("media.value"))),
-    audio_urls: omit(map({ $sortByOrder: ref("request.audios") }, "media", ref("media.value")))
+    model: ref("request.model"), prompt: ref("request.prompt"),
+    seconds: conditional(eq(newAPIRelayTaskType, "edit"), "0", { $toString: ref("request.duration") }),
+    metadata: {
+      content: omit({ $concatArrays: [
+        map({ $sortByOrder: ref("request.images") }, "media", { type: "image_url", image_url: { url: ref("media.value") }, role: coalesce(ref("media.role"), "reference_image") }),
+        map({ $sortByOrder: ref("request.videos") }, "media", { type: "video_url", video_url: { url: ref("media.value") }, role: coalesce(ref("media.role"), "reference_video") }),
+        map({ $sortByOrder: ref("request.audios") }, "media", { type: "audio_url", audio_url: { url: ref("media.value") }, role: coalesce(ref("media.role"), "reference_audio") })
+      ] }),
+      ratio: conditional(or(eq(newAPIRelayTaskType, "edit"), eq(newAPIRelayTaskType, "extend")), "adaptive", coalesce(ref("request.aspectRatio"), "16:9")),
+      duration: conditional(eq(newAPIRelayTaskType, "edit"), -1, null),
+      resolution: omit(ref("request.resolution")),
+      generate_audio: ref("request.generateAudio")
+    }
   }),
   poll: { method: "GET", path: "/v1/video/generations/{{taskId}}" },
   response: asyncResponse("video", {

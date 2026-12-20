@@ -64,6 +64,17 @@ describe("画布视频提示词模式与实际任务", () => {
         expect(canvasVideoReferenceMode(videoNode({ videoEditOperation: "inpaint" }), true)).toBeUndefined();
     });
 
+    test("Seedance NewAPI 中转的编辑任务把任务类型映射为 providerOptions", async () => {
+        const relayChannel = createModelChannel({ id: "relay", name: "NewAPI", interfaceType: "newapi-channel-2", models: ["doubao-seedance-2-5-260628"] });
+        const relayModel = encodeChannelModel(relayChannel.id, "doubao-seedance-2-5-260628");
+        const relayConfig = { ...defaultConfig, channels: [relayChannel], model: relayModel, videoModel: relayModel, interfaceType: relayChannel.interfaceType };
+        const editMetadata = buildVideoGenerationMetadata(videoNode({ videoTaskType: "edit" }), undefined, relayConfig);
+        expect(editMetadata.videoTaskType).toBe("edit");
+        expect(editMetadata.providerOptions).toEqual({ "newapi-channel-2": { omni_reference_task_type: "edit" } });
+        const autoMetadata = buildVideoGenerationMetadata(videoNode({ videoTaskType: "auto" }), undefined, relayConfig);
+        expect(autoMetadata.providerOptions).toBeUndefined();
+    });
+
     test("短剧投送的普通参考与续接帧共存，直到用户显式切换模式", async () => {
         const metadata: CanvasNodeMetadata = { videoStartFrameNodeId: "previous", videoEditOperation: "image_to_video", dramaRef: { kind: "segment", id: "segment", projectId: "drama" } };
         expect((await prepare(metadata, ["cast", "previous"], "参考 @图片1")).task).toMatchObject({ operation: "image_to_video", input: { referenceImages: [{ id: "cast" }, { id: "previous" }], metadata: { videoStartFrameNodeId: "previous" } } });

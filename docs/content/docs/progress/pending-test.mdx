@@ -5,6 +5,11 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 
 # 待测试
 
+## Seedance NewAPI 视频编辑任务适配
+
+- [ ] 重新构建并启动 web/backend 后，在模型「绑定」中把 `CHANNEL_000002::doubao-seedance-2-5-260628` 的协议版本切到 `newapi-video-generations-v1` 2.0.3，确认旧 2.0.2 仍可回退；不升级绑定应保持旧行为。
+- [ ] 在画布视频节点连接参考视频，选择「Seedance 任务 → 视频编辑」，用「原样输出参考视频并加入打斗音效」提示词生成：后端请求 `seconds=0`、`metadata.ratio=adaptive`、`metadata.duration=-1`，任务成功且成片时长/画幅跟随参考视频。提交 `extend` 时 `metadata.ratio=adaptive`、`seconds` 保留所选时长；`auto` 不产生 `providerOptions` 并保持旧参数。真实渠道端到端结果待确认。
+
 ## 即梦画布导入
 
 - [ ] 顶栏「导入画布」选择「导入即梦画布」，粘贴公开分享链接（`https://jimeng.jianying.com/ai-tool/ai-canvas/<ID>`）或画布 ID：先显示节点/连线数量，确认后显示转存进度，结束后节点、连线和背板出现在当前视野中央；拖动背板时子节点跟随。

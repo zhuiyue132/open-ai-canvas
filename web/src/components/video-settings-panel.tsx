@@ -10,6 +10,7 @@ import { type CanvasTheme } from "@/lib/canvas-theme";
 import { formatVideoResolutionLabel, isVideoResolutionMatch, normalizeVideoDuration, videoDimensionsForRatioAndResolution, videoResolutionComparisonKey, VIDEO_DURATION_MIN } from "@/lib/video-generation-options";
 import { modelCapabilityConfigFor, resolveVideoRatioValue, resolveVideoResolutionValue, videoDurationOptions, videoProfileForOperation, type VideoCapabilityConfig } from "@/lib/model-capabilities";
 import { modelOptionName, resolveModelChannel, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
+import type { CanvasVideoTaskType } from "@/types/canvas";
 
 const sizeOptions = [
     { value: "1280x720", label: "横屏", width: 1280, height: 720 },
@@ -27,7 +28,15 @@ type VideoSettingsPanelProps = {
     theme: CanvasTheme;
     showTitle?: boolean;
     className?: string;
+    videoTaskType?: CanvasVideoTaskType;
+    onVideoTaskTypeChange?: (value: CanvasVideoTaskType) => void;
 };
+
+const videoTaskTypeOptions: Array<{ value: CanvasVideoTaskType; label: string }> = [
+    { value: "auto", label: "自动" },
+    { value: "edit", label: "视频编辑" },
+    { value: "extend", label: "视频续写" },
+];
 
 export function VideoSettingsPanel(props: VideoSettingsPanelProps) {
     return (
@@ -38,7 +47,7 @@ export function VideoSettingsPanel(props: VideoSettingsPanelProps) {
     );
 }
 
-function VideoSettingsControls({ config, operation, onConfigChange, theme, showTitle = true, className = "w-[292px] space-y-3" }: VideoSettingsPanelProps) {
+function VideoSettingsControls({ config, operation, onConfigChange, theme, showTitle = true, className = "w-[292px] space-y-3", videoTaskType, onVideoTaskTypeChange }: VideoSettingsPanelProps) {
     const modelProfile = modelCapabilityConfigFor(config, config.model).video!;
     const profile = operation ? videoProfileForOperation(modelProfile, operation) : modelProfile;
     const priceTiers = modelPriceTiers(config);
@@ -46,7 +55,19 @@ function VideoSettingsControls({ config, operation, onConfigChange, theme, showT
         return <JiMengVideoSettingsPanel config={config} profile={profile} priceTiers={priceTiers} onConfigChange={onConfigChange} theme={theme} showTitle={showTitle} className={className} />;
     }
     if (isSeedanceVideoConfig(config)) {
-        return <SeedanceVideoSettingsPanel config={config} profile={profile} priceTiers={priceTiers} onConfigChange={onConfigChange} theme={theme} showTitle={showTitle} className={className} />;
+        return (
+            <SeedanceVideoSettingsPanel
+                config={config}
+                profile={profile}
+                priceTiers={priceTiers}
+                onConfigChange={onConfigChange}
+                theme={theme}
+                showTitle={showTitle}
+                className={className}
+                videoTaskType={videoTaskType}
+                onVideoTaskTypeChange={onVideoTaskTypeChange}
+            />
+        );
     }
 
     return (
@@ -163,14 +184,27 @@ function JiMengVideoSettingsPanel({ config, profile, priceTiers, onConfigChange,
     );
 }
 
-function SeedanceVideoSettingsPanel({ config, profile, priceTiers, onConfigChange, theme, showTitle, className }: VideoSettingsPanelProps & { profile: VideoCapabilityConfig; priceTiers: ReturnType<typeof modelPriceTiers> }) {
+function SeedanceVideoSettingsPanel({
+    config,
+    profile,
+    priceTiers,
+    onConfigChange,
+    theme,
+    showTitle,
+    className,
+    videoTaskType,
+    onVideoTaskTypeChange,
+}: VideoSettingsPanelProps & { profile: VideoCapabilityConfig; priceTiers: ReturnType<typeof modelPriceTiers> }) {
     const model = modelOptionName(config.model || config.videoModel);
-    const { resolution, ratio, seconds } = preserveVideoSettings(profile, { resolution: config.vquality, ratio: config.size, seconds: config.videoSeconds }, resolveModelRequestConfig(config, config.model || config.videoModel).interfaceType);
+    const interfaceType = resolveModelRequestConfig(config, config.model || config.videoModel).interfaceType;
+    const { resolution, ratio, seconds } = preserveVideoSettings(profile, { resolution: config.vquality, ratio: config.size, seconds: config.videoSeconds }, interfaceType);
     const duration = Number(seconds);
     const generateAudio = boolConfig(config.videoGenerateAudio, profile.generateAudio.default);
     const watermark = boolConfig(config.videoWatermark, profile.watermark.default);
     const useArkPrivateAssets = boolConfig(config.videoArkPrivateAssetUpload, true);
     const isArkSeedance = isVolcengineArkVideoProtocol(resolveModelRequestConfig(config, config.model).interfaceType);
+    const showTaskType = interfaceType === "newapi-channel-2" && Boolean(onVideoTaskTypeChange);
+    const currentTaskType = videoTaskType && videoTaskType !== "auto" ? videoTaskType : "auto";
 
     return (
         <ImageSettingsTheme theme={theme}>
@@ -215,6 +249,18 @@ function SeedanceVideoSettingsPanel({ config, profile, priceTiers, onConfigChang
                 <SettingGroup title="时长" color={theme.node.muted}>
                     <VideoDurationControl profile={profile} value={duration} theme={theme} disabled={(value) => !hasPriceTierForVideoSelection(priceTiers, resolution, value)} onChange={(value) => onConfigChange("videoSeconds", String(value))} />
                 </SettingGroup>
+                {showTaskType ? (
+                    <SettingGroup title="Seedance 任务" color={theme.node.muted}>
+                        <div className="grid grid-cols-3 gap-2">
+                            {videoTaskTypeOptions.map((item) => (
+                                <OptionPill key={item.value} selected={currentTaskType === item.value} theme={theme} onClick={() => onVideoTaskTypeChange?.(item.value)}>
+                                    {item.label}
+                                </OptionPill>
+                            ))}
+                        </div>
+                        {currentTaskType === "edit" ? <div className="text-[var(--fs-tiny)] leading-4 opacity-55">画幅与时长跟随参考视频（适配 Seedance 视频编辑任务）</div> : null}
+                    </SettingGroup>
+                ) : null}
                 <SettingGroup title="输出" color={theme.node.muted}>
                     <div className="grid grid-cols-2 gap-3 rounded-md px-2" style={{ background: theme.toolbar.itemHover }}>
                         {profile.generateAudio.supported ? <SwitchRow label="生成声音" checked={generateAudio} theme={theme} onChange={(checked) => onConfigChange("videoGenerateAudio", String(checked))} /> : null}
@@ -249,6 +295,12 @@ export function videoSizeLabel(value: string) {
 
 export function videoSecondsLabel(value: string) {
     return `${normalizeVideoDuration(value)}s`;
+}
+
+export function videoTaskTypeLabel(value?: CanvasVideoTaskType) {
+    if (value === "edit") return "视频编辑";
+    if (value === "extend") return "视频续写";
+    return "自动";
 }
 
 export function normalizeVideoSizeValue(value: string) {

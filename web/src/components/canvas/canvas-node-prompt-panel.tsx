@@ -654,6 +654,8 @@ export function CanvasNodePromptPanel({
                         <CanvasVideoSettingsPopover
                             config={config}
                             operation={resolvedRequirements.videoOperation}
+                            videoTaskType={node.metadata?.videoTaskType}
+                            onVideoTaskTypeChange={(value) => onConfigChange(node.id, { videoTaskType: value })}
                             placement={expanded ? "topRight" : "topLeft"}
                             getPopupContainer={expanded ? (trigger) => trigger.closest<HTMLElement>(".ant-modal") ?? document.body : undefined}
                             buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
