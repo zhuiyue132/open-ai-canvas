@@ -18,6 +18,22 @@ import (
 	"yingce/backend/internal/model"
 )
 
+// 与 model.BillingOrder / model.CreditLedgerEntry 的 gorm size 标签一致；
+// PostgreSQL 会拒绝超过列宽的文本，持久化前按 rune 硬截断。
+const (
+	billingOrderErrorMaxRunes      = 1000
+	billingOrderResolutionMaxRunes = 500
+	creditLedgerNoteMaxRunes       = 500
+)
+
+func clipColumnText(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit])
+}
+
 func (r *Repository) ReserveBillingOrder(order *model.BillingOrder) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		return reserveBillingOrder(tx, order)
@@ -274,7 +290,7 @@ func tokenSettlementUsage(db *gorm.DB, order model.BillingOrder) (*BillingUsage,
 
 func (r *Repository) RecordBillingResolution(id string, actorUserID string, note string) error {
 	return r.db.Model(&model.BillingOrder{}).Where("id = ?", id).Updates(map[string]any{
-		"resolved_by": actorUserID, "resolution_note": note, "updated_at": time.Now(),
+		"resolved_by": actorUserID, "resolution_note": clipColumnText(note, billingOrderResolutionMaxRunes), "updated_at": time.Now(),
 	}).Error
 }
 
@@ -315,7 +331,7 @@ func (r *Repository) MarkBillingUncertain(id string, errorText string) error {
 	// uncertain 保留冻结积分，直到人工核对；这里故意不自动结算或退款。
 	return r.db.Model(&model.BillingOrder{}).
 		Where("id = ? AND status IN ?", id, []model.BillingStatus{model.BillingStatusReserved, model.BillingStatusRunning}).
-		Updates(map[string]any{"status": model.BillingStatusUncertain, "error": errorText, "updated_at": time.Now()}).Error
+		Updates(map[string]any{"status": model.BillingStatusUncertain, "error": clipColumnText(errorText, billingOrderErrorMaxRunes), "updated_at": time.Now()}).Error
 }
 
 func (r *Repository) SettleBillingOrder(id string, providerRequestID string) error {
@@ -854,7 +870,7 @@ func refundBillingOrder(tx *gorm.DB, order model.BillingOrder, errorText string)
 	}
 	now := time.Now()
 	refundTotal := released.total()
-	updates := map[string]any{"status": model.BillingStatusRefunded, "error": errorText, "refunded_amount_microcredits": refundTotal, "refunded_at": &now, "updated_at": now}
+	updates := map[string]any{"status": model.BillingStatusRefunded, "error": clipColumnText(errorText, billingOrderErrorMaxRunes), "refunded_amount_microcredits": refundTotal, "refunded_at": &now, "updated_at": now}
 	if err := updateBillingOrderState(tx, order, updates); err != nil {
 		return err
 	}
@@ -872,7 +888,7 @@ func refundBillingOrder(tx *gorm.DB, order model.BillingOrder, errorText string)
 		Model:                      order.Model,
 		ChannelID:                  order.ChannelID,
 		Scene:                      order.Scene,
-		Note:                       errorText,
+		Note:                       clipColumnText(errorText, creditLedgerNoteMaxRunes),
 	}).Error; err != nil {
 		return err
 	}

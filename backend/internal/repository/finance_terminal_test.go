@@ -6,9 +6,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"yingce/backend/internal/model"
 
@@ -201,6 +203,36 @@ func TestAutoRefundBillingWithoutTaskRequiresManualReview(t *testing.T) {
 	// 无通用任务的订单仍可通过既有人工核对路径退款。
 	if err := repo.RefundBillingOrder(order.ID, "manual review"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRefundBillingClipsLongErrorToColumnLimits(t *testing.T) {
+	db := newBillingTerminalDB(t, "sqlite")
+	order := seedBillingTerminalOrder(t, db, "long-error", model.BillingStatusRunning, model.TaskStatusFailed)
+	longError := strings.Repeat("上游失败原因", 250)
+	repo := New(db)
+	if err := repo.RefundBillingOrder(order.ID, longError); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := repo.BillingOrder(order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != model.BillingStatusRefunded {
+		t.Fatalf("status = %q, want refunded", stored.Status)
+	}
+	if got := utf8.RuneCountInString(stored.Error); got != billingOrderErrorMaxRunes {
+		t.Fatalf("billing order error runes = %d, want %d", got, billingOrderErrorMaxRunes)
+	}
+	var entry model.CreditLedgerEntry
+	if err := db.Where("billing_order_id = ? AND type = ?", order.ID, model.CreditLedgerRefund).First(&entry).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := utf8.RuneCountInString(entry.Note); got != creditLedgerNoteMaxRunes {
+		t.Fatalf("ledger note runes = %d, want %d", got, creditLedgerNoteMaxRunes)
+	}
+	if !strings.HasPrefix(longError, entry.Note) {
+		t.Fatal("ledger note must keep the error prefix")
 	}
 }
 
