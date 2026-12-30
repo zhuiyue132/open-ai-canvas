@@ -61,6 +61,7 @@ export type GenerationTask = {
     completedAt?: string;
     createdAt: string;
     updatedAt: string;
+    billingOrderId?: string;
     /** 计费摘要：冻结额与实收分列，只有已结算订单才有 chargedMicrocredits。 */
     billing?: {
         /** 下单时的冻结额（预授权），不是实际扣费；与 reservedMicrocredits 相同。 */
@@ -147,7 +148,7 @@ export type CreateTaskInput = {
 };
 export async function createGenerationTask(input: CreateTaskInput) {
     if (workspaceTeamId) {
-        if (input.type !== "canvas_text" || input.operation !== "text") throw new Error("当前空间仅开放系统模型的文本生成");
+        if (input.type !== "canvas_text" || input.operation !== "text" || input.input?.mode !== "text") throw new Error("团队空间当前仅支持文本生成，图片和视频模型暂不可用");
         const session = captureUserSession();
         const quote = await http.post<{ maxChargeMicrocredits: number }>("/tasks/quote", input);
         assertCurrentUserSession(session);
@@ -416,8 +417,8 @@ export function deleteGenerationTask(id: string) {
     return http.delete<void>(`/tasks/${encodeURIComponent(id)}`);
 }
 
-export async function listTaskLogs(id: string) {
-    const raw = await http.get<Array<{ level?: unknown; message?: unknown; payload?: unknown; createdAt?: unknown }>>(`/tasks/${encodeURIComponent(id)}/logs`);
+export async function listTaskLogs(id: string, options?: { signal?: AbortSignal }) {
+    const raw = await http.get<Array<{ level?: unknown; message?: unknown; payload?: unknown; createdAt?: unknown }>>(`/tasks/${encodeURIComponent(id)}/logs`, { signal: options?.signal });
     return raw.map((log, index) => projectBackendSafeTaskLog(id, log, index));
 }
 

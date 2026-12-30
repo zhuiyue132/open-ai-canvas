@@ -48,6 +48,7 @@
 | `systemPluginsVisibleToUsers` | true | 用户端插件列表过滤系统插件 | `/plugins` |
 | `inspirationSourcesVisible` | true | 创作页隐藏灵感来源入口 | `/` |
 | `welcomeEnabled` | true | `/welcome` 直接 `location.replace("/")` | `/welcome` |
+| `localBridgeEnabled` | **false** | `/bridge`、`/bridge/pair` 显示「本地连接暂未开放」 | 侧栏「工具 → 本地连接」 |
 
 ## 2. 创作与画布
 
@@ -181,12 +182,26 @@
 - **验收**：`cd web && bun test test/plugin-state-switch.test.ts`；本机需先起 Eagle 才能读到真实素材。
 - **陷阱**：依赖本机 Eagle 服务，未启动时看到的是连接失败态而不是空库。
 
+### 媒体解析
+
+- **抵达**：`/toolbox/media-parse`；侧栏「工具 → 媒体解析」（公开配置 `parser.enabled` 为 true 时才显示，见 `web/src/components/layout/workspace-sidebar-nav.tsx` 的 `showParser`）。
+- **锚点**：`web/src/pages/workbench/media-parse-page.tsx`、`web/src/pages/workbench/media-parse-result.tsx`、`web/src/lib/media-parse.ts`；API `web/src/services/api/media-parse.ts`；后端 `backend/internal/handler/media_parse.go`、`backend/internal/app/media_parse.go`、`backend/internal/mediaparse/`；后台解析来源与价格在 `/admin/workbench-tools`。
+- **验收**：`cd web && bun test test/media-parse.test.ts`；`cd backend && go test ./internal/app -run MediaParse`。
+- **陷阱**：入口显隐来自 `/api/public/config` 的 `parser.enabled`，不是 feature flag；路由本身只要求登录，后台没开来源时页面没有可解析平台。
+
+### 本地连接（yingce-bridge）
+
+- **抵达**：`/bridge`（侧栏「工具 → 本地连接」，需 `localBridgeEnabled`，默认关闭）；配对确认页 `/bridge/pair`；桌面端与 CLI 参考见 `docs/content/docs/overview/bridge-cli.mdx`。
+- **锚点**：`web/src/pages/bridge/index.tsx`、`web/src/pages/bridge/pair.tsx`；API `web/src/services/api/bridge.ts`；后端 `backend/internal/handler/bridge.go`、`backend/internal/app/bridge_auth.go`、`backend/internal/app/bridge_hub.go`、`backend/internal/app/bridge_v1_api.go`；客户端 `yingce-bridge/`、`yingce-bridge-desktop/`。
+- **验收**：`cd backend && go test ./internal/app -run Bridge`；`cd backend && go test ./internal/handler -run Bridge`。
+- **陷阱**：`localBridgeEnabled` 默认关闭，关闭时页面渲染「暂未开放」空态而不是 404；安装包下载地址来自 `CANVAS_BRIDGE_DOWNLOAD_BASE_URL` 与 `CANVAS_BRIDGE_VERSION`（见 `.env.example`），未配置时页面只展示提示不可下载。
+
 ## 5. 账号与设置
 
 ### 设置
 
 - **抵达**：`/settings`；用户卡片「账户与设置」或 ⌘K「设置」。支持 `?section=` 深链（`web/src/pages/settings/index.tsx` 的 `configSections`），取值 `profile`、`channels`、`runninghub`、`models`、`preferences`、`prompts`、`agent-memory`、`storage`、`ark-assets`、`feedbacks`、`diagnostics`；非法值回落到 `profile`。
-- **锚点**：`web/src/pages/settings/index.tsx` 分发分区；`web/src/pages/settings/profile-pane.tsx` + `web/src/pages/settings/profile-validation.ts`（头像、密码、邮箱）；`web/src/pages/settings/agent-memory-pane.tsx` + `web/src/services/api/agent-memory.ts`（记忆文件、修改历史与撤销）；`web/src/services/api/profile.ts`；后端 `backend/internal/handler/auth_profile.go`、`backend/internal/handler/custom_proxy.go`（自定义渠道中转）、`backend/internal/handler/agent_memory_document.go`。
+- **锚点**：`web/src/pages/settings/index.tsx` 分发分区；`web/src/pages/settings/profile-pane.tsx` + `web/src/pages/settings/profile-validation.ts`（头像、密码、邮箱）；`web/src/components/settings/agent-memory-pane.tsx` + `web/src/services/api/agent-memory.ts`（记忆文件、修改历史与撤销）；`web/src/services/api/profile.ts`；后端 `backend/internal/handler/auth_profile.go`、`backend/internal/handler/custom_proxy.go`（自定义渠道中转）、`backend/internal/handler/agent_memory_document.go`。
 - **验收**：`cd web && bun test test/password-reset.test.ts`、`cd backend && go test ./internal/app -run Memory`；改密码和换邮箱成功后退出所有会话；`?section=agent-memory` 显示长期记忆文件与历史，Agent 修改可按记录模式审核或撤销。
 - **陷阱**：侧栏没有设置入口。`customChannelsEnabled` 关闭只隐藏「个人渠道」，`?section=channels` 回落到 `models`；RunningHub 入口要求 `runtimeStatuses[RUNNINGHUB_PLUGIN_ID] === "enabled"`，与个人渠道开关独立，插件未启用时 `?section=runninghub` 回落到 `profile`。
 
@@ -266,6 +281,9 @@
 | 第三方 | `/admin/settings/third-party` | `web/src/pages/admin/settings/libtv-settings-page.tsx` |
 | 系统更新 | `/admin/settings/system-update` | `web/src/pages/admin/settings/system-update-page.tsx` |
 | 系统性能 | `/admin/settings/system-performance` | `web/src/pages/admin/settings/system-performance-page.tsx` |
+| 发现画布 | `/admin/discover-canvases` | `web/src/pages/admin/discover-canvases-page.tsx`；API `web/src/services/api/discover.ts`；后端 `backend/internal/handler/discover_canvas.go`、`backend/internal/app/discover_canvas.go`；验收 `cd backend && go test ./internal/app -run DiscoverCanvas` |
+| 短信 | `/admin/settings/sms` | `web/src/pages/admin/admin-route-pages.tsx`（`SMSSettingsPage`）→ `web/src/pages/admin/components/sms-settings-panel.tsx`；API `web/src/services/api/sms.ts` |
+| 数据库备份 | `/admin/settings/database-backup` | `web/src/pages/admin/settings/database-backup-settings-page.tsx`；API `web/src/services/api/database-backup.ts`；后端 `backend/internal/handler/admin_database_backup.go`、`backend/internal/app/database_backup.go` |
 
 跳转别名（改动菜单时容易误判为缺页）：`/admin/settings` → `runtime-policy`、`/admin/settings/concurrency` → `runtime-policy`、`/admin/settings/libtv` → `third-party`、`/admin/storyboard-prompts` → `prompt-templates`。
 

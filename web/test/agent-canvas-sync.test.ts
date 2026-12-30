@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { createAgentCanvasSync } from "@/services/agent-canvas-sync";
-import type { AgentEvent } from "@/services/api/agent";
+import { agentEventPayload, type AgentEvent } from "@/services/api/agent";
 
 const sleep = (ms = 15) => new Promise((resolve) => setTimeout(resolve, ms));
 const event = (type: string, payload: Record<string, unknown> = {}): AgentEvent => ({ eventId: type, runId: "run", seq: 1, type, payload, createdAt: "2026-09-13" });
@@ -51,7 +51,7 @@ test("conflicting/out-of-order patches reconcile once and surface unresolved loc
 test("cleanup and other-canvas events cannot update the new canvas", async () => {
     const applyPatches = mock(async () => {}), refresh = mock(async () => {});
     const sync = createAgentCanvasSync({ canvasId: "canvas", applyPatches, refresh, onError: () => {}, batchMs: 0 });
-    sync.receive(event("canvas_updated", { ...delta.payload, canvasId: "other" }));
+    sync.receive(event("canvas_updated", { ...agentEventPayload(delta), canvasId: "other" }));
     sync.receive(delta); sync.dispose();
     await sleep();
     expect(applyPatches).not.toHaveBeenCalled(); expect(refresh).not.toHaveBeenCalled();

@@ -126,7 +126,7 @@ export const zhCN = {
         oss: {
             loadFailed: "读取个人对象存储配置失败",
             loginRequired: "登录后可配置个人对象存储。",
-            s3NotAllowed: "平台管理员尚未允许个人 S3 兼容存储",
+            s3NotAllowed: "平台管理员尚未允许个人对象存储",
             enabledSuccess: "个人对象存储已启用，后续上传将优先使用该存储",
             disabledSuccess: "个人对象存储已停用，后续上传将使用平台存储",
             saveFailed: "保存个人对象存储配置失败",
@@ -221,6 +221,19 @@ export const zhCN = {
         description: "补充积分或扩充存储空间，随时查看每一笔收支。",
         descriptionStorage: "扩充素材文件与 Agent 会话附件的总容量。",
         reserved: "冻结 {{amount}}",
+        sources: {
+            general: "通用",
+            imageOnly: "仅图片",
+            videoOnly: "仅视频",
+            gift: "赠送",
+            legacy: "历史未拆分",
+            topup: "充值",
+            summary: "通用来源拆分（已含于通用，勿重复计入总可用）",
+            reservedNote: "仅拆通用冻结，不含专用冻结",
+            mismatch: "通用来源分布暂不可用（余额与分桶不一致）",
+            unavailable: "通用来源分布暂不可用",
+            stale: "当前展示为上次结果",
+        },
         viewStorage: "查看存储空间套餐",
         storage: "存储空间",
         storageReadOnly: "已超额 · 只读",
@@ -271,8 +284,8 @@ export const zhCN = {
             kinds: {
                 credits: {
                     description: "用于模型生成、Agent 与工具调用，按实际用量扣减。",
-                    group: "积分套餐",
-                    empty: "暂未上架积分套餐",
+                    group: "加油包套餐",
+                    empty: "暂未上架加油包套餐",
                 },
                 storage: {
                     description: "扩充素材文件与 Agent 会话附件的总容量，支付后立即生效。",

@@ -15,6 +15,20 @@ import (
 	"yingce/backend/internal/model"
 )
 
+func TestPublicCanvasExcludesPrivateVoiceReference(t *testing.T) {
+	for _, voice := range []string{"profile:mine", "alloy"} {
+		node := map[string]any{"id": "node", "type": "audio", "metadata": map[string]any{"audioVoice": voice}}
+		result, ok := publicCanvasNodeWithBuilder(node, nil, false, map[string]bool{})
+		if !ok {
+			t.Fatal("missing audio node")
+		}
+		_, kept := result["metadata"].(map[string]any)["audioVoice"]
+		if kept != (voice == "alloy") {
+			t.Fatal("unexpected voice visibility", voice)
+		}
+	}
+}
+
 func TestShareOfficialResourceRequiresCanvasReferenceAndOfficialAccess(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "share.db")), &gorm.Config{})
 	if err != nil {
@@ -139,5 +153,12 @@ func TestPublicCanvasProjectDropsUnmanagedMediaURL(t *testing.T) {
 	encoded, _ := json.Marshal(public)
 	if strings.Contains(string(encoded), "tracker.example") || !strings.Contains(string(encoded), "public prompt") {
 		t.Fatalf("unexpected public payload: %s", encoded)
+	}
+}
+
+func TestBuildDiscoverSnapshotRejectsPrevisScenesUntilTheyCanBeRemapped(t *testing.T) {
+	project := &model.CanvasProject{ID: "previs-project", PayloadJSON: `{"id":"previs-project","nodes":[],"connections":[],"previsScenes":[{"id":"scene-1"}]}`}
+	if _, _, _, err := BuildDiscoverSnapshot(project); err == nil || !strings.Contains(err.Error(), "预演场景") {
+		t.Fatalf("expected previs scene rejection, got %v", err)
 	}
 }

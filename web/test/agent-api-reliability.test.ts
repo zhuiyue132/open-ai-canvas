@@ -78,7 +78,8 @@ function observe(options: { timeoutMs?: number; after?: number } = {}) {
         "run",
         (e) => {
             events.push(e);
-            if (e.type === "run_status" && !e.payload.cleanupPending && ["completed", "failed", "cancelled"].includes(String(e.payload.status))) finish();
+            const payload = api.agentEventPayload(e);
+            if (e.type === "run_status" && !payload.cleanupPending && ["completed", "failed", "cancelled"].includes(String(payload.status))) finish();
         },
         { ...options, onError: finish, onConnectionChange: (s) => statuses.push(s) },
     );
@@ -155,7 +156,7 @@ describe("Agent SSE recovery", () => {
         const result = observe();
         expect(await result.done).toBeUndefined();
         expect(requests).toBe(2);
-        expect(result.events.filter((e) => e.type === "run_status").map((e) => e.payload.cleanupPending)).toEqual([true, false]);
+        expect(result.events.filter((e) => e.type === "run_status").map((e) => api.agentEventPayload(e).cleanupPending)).toEqual([true, false]);
     });
 
     it("honors Retry-After rather than immediately retrying 429", async () => {
@@ -202,7 +203,7 @@ describe("Agent SSE recovery", () => {
         expect(requests).toBe(2);
         expect(result.statuses).toContain("reconnecting");
         expect(result.statuses.at(-1)).toBe("connected");
-        expect(result.events.filter((item) => item.type === "run_status").map((item) => item.payload.status)).toEqual(["completed"]);
+        expect(result.events.filter((item) => item.type === "run_status").map((item) => api.agentEventPayload(item).status)).toEqual(["completed"]);
     });
 
     it("unsubscribe aborts the live reader without reporting a run failure", async () => {

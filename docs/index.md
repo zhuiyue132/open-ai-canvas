@@ -24,10 +24,14 @@
 - [图片用量计费](content/docs/backend/image-usage-billing.mdx)
 - [微信网站应用登录](content/docs/backend/wechat-login.mdx)
 - [画布数据同步](content/docs/backend/canvas-operations-sync.mdx)
+- [百炼 HappyWan 视频](content/docs/backend/bailian-happywan-video.mdx)
+- [火山方舟音频模型](content/docs/backend/volcengine-ark-audio.mdx)
+- [画布音频分离](content/docs/canvas/audio-stem.mdx)
 
 ## 能力与模块
 
 - [功能清单](content/docs/overview/features.mdx)
+- [本地桥接 CLI](content/docs/overview/bridge-cli.mdx)：yingce-bridge 命令行、MCP 与设备接口参考。
 - [功能地图（Agent 侧）](../.agents/skills/feature-map/FEATURE_MAP.md)：功能 → 抵达路径 → 代码锚点 → 验收信号，与 `router.tsx` 的漂移由 `verify-feature-map` 拦住。
 - [代码功能地图](content/docs/backend/code-map.mdx)
 - [画布 Agent 外观与 Live2D](content/docs/backend/canvas-agent-appearance.mdx)
@@ -51,10 +55,9 @@
 
 以下目录随上游同步保留，本仓库不新增、不作为决策依据；需要其中的事实时按路径引用：
 
-- `docs/adr/`：上游决策记录 10 篇；ADR-0001～0007 的站内手工剪辑方案已随产品减负退场，保留为历史决策，不再据此新增剪辑能力
-- `docs/design/`：上游设计沉淀 28 篇（含 `ui-review-evidence/` 截图与控制台日志）
-- `docs/plans/`：上游实施计划 11 篇
-- `docs/superpowers/specs/`：上游规格 2 篇
+- `docs/adr/`：上游现行架构决策 3 篇（ADR-0008 自研 UI 组件层、ADR-0009 产出模型与选用模型分离、ADR-0055 图片参数合同）
+- `docs/design/`：上游设计沉淀 13 篇（含 `ui-review-evidence/` 截图与控制台日志）
+- `docs/plans/`：上游实施计划 2 篇（UI 设计系统规范与组件层实施计划）
 
 ## 文档分发
 

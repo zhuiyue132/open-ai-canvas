@@ -5,7 +5,7 @@ import { canvasThemes } from "../src/lib/canvas-theme";
 import { defaultImageCapabilityConfig } from "../src/lib/model-capabilities";
 import { priceTierToForm, skuSelectorFromForm } from "../src/pages/admin/components/channel-model-price-tier-form";
 import type { AiConfig } from "../src/stores/use-config-store";
-import type { ChannelModelPriceTier } from "../src/services/api/wallet";
+import type { ChannelModelPriceTier } from "../src/services/api/admin-pricing";
 
 function seedreamConfig(model: string): AiConfig {
     return {

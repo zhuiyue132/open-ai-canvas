@@ -22,9 +22,12 @@ ERROR: value too long for type character varying(500) (SQLSTATE 22001)
 在 repository 写库边界统一按目标列宽硬截断文本（按 rune 计数，不追加省略号），
 不依赖调用方各自截断：
 
-- `billing_orders.error` ≤ 1000（`refundBillingOrder`、`MarkBillingUncertain`）
+- `billing_orders.error` ≤ 1000（`MarkBillingUncertain`；退款路径见下）
 - `billing_orders.resolution_note` ≤ 500（`RecordBillingResolution`）
-- `credit_ledger_entries.note` ≤ 500（`refundBillingOrder`）
+- 退款路径（`refundBillingOrder` 的 `error` 与 `credit_ledger_entries.note`）已被上游
+  `3cd623d9` 的 `truncateRefundReason` 覆盖：上游按列宽截断并追加 `...`，
+  2026-12 上游同步时结算为「取上游实现」，本仓库只保留 `clipColumnText` 覆盖
+  上游未处理的 `MarkBillingUncertain` 与 `RecordBillingResolution`。
 
 `billing_orders.error` 仍保留最多 1000 字的上游错误；退款流水备注保留前 500 字。
 新增 `TestRefundBillingClipsLongErrorToColumnLimits` 覆盖超长多字节错误文本的退款落库。

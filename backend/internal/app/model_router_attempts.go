@@ -183,6 +183,12 @@ func (s *Service) switchTaskToNextRoute(task *model.Task, attempts []model.Route
 	if err := json.Unmarshal([]byte(decrypted), &input); err != nil {
 		return nil, BadAuthRequest("任务输入格式无效，无法恢复模型服务")
 	}
+	if config, _ := input["config"].(map[string]any); input["mode"] == "audio" && voiceReference(config) != "" {
+		return nil, ModelRouteUnavailable("音色所属渠道暂不可用，未切换渠道")
+	}
+	if metadata, _ := input["metadata"].(map[string]any); metadataString(metadata, "videoDraftProviderTaskId") != "" {
+		return nil, ModelRouteUnavailable("原样片的渠道暂不可用，请稍后重试")
+	}
 	logicalModel, err := s.repo.LogicalModel(task.LogicalModelID)
 	if err != nil {
 		return nil, err
@@ -346,6 +352,9 @@ func (s *Service) nextRouteAttemptAfterFailure(task *model.Task, attempt *model.
 	return s.switchTaskToNextRoute(task, attempts)
 }
 
+// 上游 Retry-After 不可信，封禁渠道必须封顶，避免一次 429 让整个渠道长时间停用。
+const maxRouteHealthBlockDuration = 5 * time.Minute
+
 func (s *Service) blockLogicalRouteForFailure(attempt *model.RouteAttempt, taskErr error) {
 	if attempt == nil {
 		return
@@ -360,7 +369,7 @@ func (s *Service) blockLogicalRouteForFailure(attempt *model.RouteAttempt, taskE
 		key, duration = "channel:"+attempt.ChannelID, 30*time.Second
 		var upstream providerHTTPError
 		if errors.As(taskErr, &upstream) && upstream.RetryAfter > 0 {
-			duration = upstream.RetryAfter
+			duration = min(upstream.RetryAfter, maxRouteHealthBlockDuration)
 		}
 	}
 	if key == "" || duration <= 0 {
@@ -372,7 +381,7 @@ func (s *Service) blockLogicalRouteForFailure(attempt *model.RouteAttempt, taskE
 	s.routeHealthBlocked[key] = until
 	s.routeHealthMu.Unlock()
 	if s.coordinator != nil && s.coordinator.HasRedis() {
-		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), routeHealthRedisTimeout)
 		defer cancel()
 		if err := s.coordinator.BlockRoute(ctx, key, until); err != nil {
 			log.Printf("logical route distributed health update failed key=%s: %v", key, err)
@@ -385,6 +394,8 @@ func (s *Service) prepareLogicalTaskRetry(task *model.Task, input map[string]any
 		return nil
 	}
 	intent := ModelRequestIntentFromTaskInput(input, task.Type, task.Operation)
+	metadata, _ := input["metadata"].(map[string]any)
+	requiredRouteID := metadataString(metadata, "videoDraftRouteId")
 	logicalModel, err := s.repo.LogicalModel(task.LogicalModelID)
 	if err != nil {
 		return err
@@ -398,15 +409,25 @@ func (s *Service) prepareLogicalTaskRetry(task *model.Task, input map[string]any
 		if access, err = s.userGroupAccess(task.UserID); err != nil {
 			return err
 		}
-		routed, err = s.ResolveLogicalModel(access, task.LogicalModelID, intent)
+		routed, err = s.resolveLogicalModel(access, task.LogicalModelID, intent, requiredRouteID)
 	}
 	if err != nil {
 		return err
 	}
 	input = applyRoutedProviderSelection(input, routed)
+	previousBinding := task.ProtocolBindingJSON
 	task.ProtocolBindingJSON, err = s.captureTaskProtocolBinding(input, &routed.ChannelModel)
 	if err != nil {
 		return err
+	}
+	if requiredRouteID != "" {
+		original, err := decodeTaskProtocolBinding(previousBinding)
+		if err != nil {
+			return err
+		}
+		if err := requireSameVideoDraftBinding(original, task.ProtocolBindingJSON); err != nil {
+			return err
+		}
 	}
 	if err := s.ValidateTaskCapability(input); err != nil {
 		return err
